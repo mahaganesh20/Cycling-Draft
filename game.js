@@ -774,8 +774,16 @@ function render(ctx, width, height) {
   drawDistantMountains(ctx);
   drawRollingHills(ctx);
   drawGrassField(ctx);
-  drawTrees(ctx, SCENERY.trees);
+  if (state.level === 2) {
+    drawLevel2SceneryFlags(ctx);
+    drawScrollingTrees(ctx, SCENERY.trees);
+  } else {
+    drawTrees(ctx, SCENERY.trees);
+  }
   drawRoad(ctx);
+  if (state.level === 2) {
+    drawRoadArrows(ctx);
+  }
   drawStartFinishBanner(ctx);
 
   // Dynamic aerodynamic drafting zones behind every AI cyclist
@@ -1850,7 +1858,8 @@ function restartLevel() {
 }
 
 /**
- * Transition to Level 2 with more dynamic AI pack movement.
+ * Transition to Level 2 with more dynamic AI pack movement, faster speeds,
+ * tighter drafting zones, and lively scrolling track scenery.
  */
 function startLevel2() {
   hideLevelCompleteScreen();
@@ -1858,15 +1867,96 @@ function startLevel2() {
   CONFIG.subtitle = "Level 2 • Pack Racing";
   resetRunState();
 
-  // Give Level 2 AI cyclists dynamic speeds and subtle lane sway
+  // Give Level 2 AI cyclists faster speeds, larger surges, wider sway, and tighter draft zones
   aiCyclists.forEach((rival, idx) => {
-    rival.baseSpeed = 222 + idx * 4;
-    rival.speedVariance = 16;
-    rival.swayAmp = 6;
-    rival.swayFreq = 1.2 + idx * 0.2;
+    rival.baseSpeed = 232 + idx * 7;
+    rival.speedVariance = 24;
+    rival.swayAmp = 12;
+    rival.swayFreq = 1.45 + idx * 0.25;
+    rival.draftZone = { length: 145, halfWidth: 26 };
   });
 
   showNotice("LEVEL 2 START — PACK RACING!", "#fde047");
+}
+
+/**
+ * Draw colorful scrolling roadside racing flags along the top verge in Level 2.
+ */
+function drawLevel2SceneryFlags(ctx) {
+  const spacing = 160;
+  const offset = (state.roadScroll * 0.75) % spacing;
+  const flagColors = ["#ef4444", "#fde047", "#38bdf8", "#22c55e"];
+
+  ctx.save();
+  for (let i = -1; i <= Math.ceil(WORLD.width / spacing) + 1; i++) {
+    const x = i * spacing - offset;
+    const baseY = WORLD.roadTopY - 14;
+    const color = flagColors[(Math.abs(i)) % flagColors.length];
+
+    // Pole
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x, baseY);
+    ctx.lineTo(x, baseY - 46);
+    ctx.stroke();
+
+    // Fluttering pennant
+    const wave = Math.sin(state.elapsedTime * 7 + i) * 3;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x, baseY - 46);
+    ctx.lineTo(x - 24, baseY - 38 + wave);
+    ctx.lineTo(x, baseY - 30);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draw scrolling trees synced with road speed for a stronger sense of motion in Level 2.
+ */
+function drawScrollingTrees(ctx, trees) {
+  const wrapWidth = WORLD.width + 160;
+  const offset = state.roadScroll * 0.65;
+
+  for (const tree of trees) {
+    let x = ((tree.x - offset) % wrapWidth + wrapWidth) % wrapWidth - 80;
+    if (tree.type === "pine") {
+      drawPineTree(ctx, x, tree.y, tree.scale);
+    } else {
+      drawRoundTree(ctx, x, tree.y, tree.scale);
+    }
+  }
+}
+
+/**
+ * Draw subtle scrolling speed chevrons painted onto the asphalt in Level 2.
+ */
+function drawRoadArrows(ctx) {
+  const roadHeight = WORLD.roadBottomY - WORLD.roadTopY;
+  const laneHeight = roadHeight / WORLD.laneCount;
+  const spacing = 320;
+  const offset = state.roadScroll % spacing;
+
+  ctx.save();
+  ctx.strokeStyle = "rgba(248, 250, 252, 0.22)";
+  ctx.lineWidth = 6;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  for (let lane = 0; lane < WORLD.laneCount; lane++) {
+    const cy = WORLD.roadTopY + laneHeight * (lane + 0.5);
+    for (let x = -offset; x < WORLD.width + spacing; x += spacing) {
+      ctx.beginPath();
+      ctx.moveTo(x - 14, cy - 16);
+      ctx.lineTo(x + 8, cy);
+      ctx.lineTo(x - 14, cy + 16);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 /**
