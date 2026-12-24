@@ -91,14 +91,31 @@ const SCENERY = {
   ],
 };
 
+const PLAYER_LIMITS = {
+  minX: 110,
+  maxX: 1170,
+  minY: WORLD.roadTopY + 38,
+  maxY: WORLD.roadBottomY - 18,
+  minSpeed: 130,
+  cruiseSpeed: 220,
+  maxSpeed: 340,
+  accelX: 540,
+  accelY: 780,
+  maxVx: 240,
+  maxVy: 220,
+  drag: 6.5,
+};
+
 const player = {
   id: "player",
   name: "Player",
   x: 340,
   y: getLaneY(1),
+  vx: 0,
+  vy: 0,
   lane: 1,
   scale: 1.12,
-  speed: 220, // logical px/sec reference speed
+  speed: PLAYER_LIMITS.cruiseSpeed, // logical px/sec reference speed
   wheelAngle: 0,
   pedalAngle: 0,
   wheelSpeed: 7.5,
@@ -339,6 +356,7 @@ const state = {
   height: 0,
   dpr: 1,
   view: { scale: 1, offsetX: 0, offsetY: 0 },
+  keys: new Set(),
   lastTimestamp: 0,
   elapsedTime: 0,
   isRunning: false,
@@ -391,6 +409,43 @@ function resizeCanvas() {
  */
 function bindEvents() {
   window.addEventListener("resize", handleResize);
+  window.addEventListener("keydown", handleKeyDown);
+  window.addEventListener("keyup", handleKeyUp);
+  window.addEventListener("blur", handleWindowBlur);
+}
+
+/**
+ * Track pressed movement keys (Arrow keys and WASD).
+ */
+function handleKeyDown(event) {
+  const code = event.code;
+  if (
+    code === "ArrowUp" ||
+    code === "ArrowDown" ||
+    code === "ArrowLeft" ||
+    code === "ArrowRight" ||
+    code === "KeyW" ||
+    code === "KeyA" ||
+    code === "KeyS" ||
+    code === "KeyD"
+  ) {
+    event.preventDefault();
+    state.keys.add(code);
+  }
+}
+
+/**
+ * Release movement keys when lifted.
+ */
+function handleKeyUp(event) {
+  state.keys.delete(event.code);
+}
+
+/**
+ * Clear held keys if the window loses focus so the cyclist doesn't get stuck moving.
+ */
+function handleWindowBlur() {
+  state.keys.clear();
 }
 
 /**
@@ -457,12 +512,94 @@ function update(dt) {
     }
   }
 
-  // Smooth wheel rotation and pedaling cadence for the player
-  player.wheelAngle = (player.wheelAngle + player.wheelSpeed * dt) % (Math.PI * 2);
-  player.pedalAngle = (player.pedalAngle + player.pedalSpeed * dt) % (Math.PI * 2);
+  // Update player position, velocity, speed, and animations from keyboard input
+  updatePlayer(dt);
 
   // Independent AI cyclist movement, pace variation, and lane positioning
   updateAICyclists(dt);
+}
+
+/**
+ * Apply smooth keyboard-controlled movement (Arrow keys / WASD) with
+ * acceleration, damping, and strict playable-road boundary clamping.
+ */
+function updatePlayer(dt) {
+  let inputX = 0;
+  let inputY = 0;
+
+  if (state.keys.has("ArrowRight") || state.keys.has("KeyD")) {
+    inputX += 1;
+  }
+  if (state.keys.has("ArrowLeft") || state.keys.has("KeyA")) {
+    inputX -= 1;
+  }
+  if (state.keys.has("ArrowDown") || state.keys.has("KeyS")) {
+    inputY += 1;
+  }
+  if (state.keys.has("ArrowUp") || state.keys.has("KeyW")) {
+    inputY -= 1;
+  }
+
+  // Smooth horizontal acceleration & damping
+  if (inputX !== 0) {
+    player.vx += inputX * PLAYER_LIMITS.accelX * dt;
+  } else {
+    player.vx *= Math.max(0, 1 - PLAYER_LIMITS.drag * dt);
+    if (Math.abs(player.vx) < 1) {
+      player.vx = 0;
+    }
+  }
+
+  // Smooth vertical acceleration & damping
+  if (inputY !== 0) {
+    player.vy += inputY * PLAYER_LIMITS.accelY * dt;
+  } else {
+    player.vy *= Math.max(0, 1 - PLAYER_LIMITS.drag * dt);
+    if (Math.abs(player.vy) < 1) {
+      player.vy = 0;
+    }
+  }
+
+  // Clamp velocity limits
+  player.vx = Math.max(-PLAYER_LIMITS.maxVx, Math.min(PLAYER_LIMITS.maxVx, player.vx));
+  player.vy = Math.max(-PLAYER_LIMITS.maxVy, Math.min(PLAYER_LIMITS.maxVy, player.vy));
+
+  // Integrate position
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // Strictly enforce playable road boundaries
+  if (player.x < PLAYER_LIMITS.minX) {
+    player.x = PLAYER_LIMITS.minX;
+    player.vx = 0;
+  } else if (player.x > PLAYER_LIMITS.maxX) {
+    player.x = PLAYER_LIMITS.maxX;
+    player.vx = 0;
+  }
+
+  if (player.y < PLAYER_LIMITS.minY) {
+    player.y = PLAYER_LIMITS.minY;
+    player.vy = 0;
+  } else if (player.y > PLAYER_LIMITS.maxY) {
+    player.y = PLAYER_LIMITS.maxY;
+    player.vy = 0;
+  }
+
+  // Derive current forward speed from cruise speed + horizontal input boost/brake
+  const targetSpeed =
+    inputX > 0
+      ? PLAYER_LIMITS.maxSpeed
+      : inputX < 0
+      ? PLAYER_LIMITS.minSpeed
+      : PLAYER_LIMITS.cruiseSpeed;
+  player.speed += (targetSpeed - player.speed) * Math.min(1, 5 * dt);
+
+  // Sync wheel rotation and pedaling cadence to current speed
+  const speedRatio = player.speed / PLAYER_LIMITS.cruiseSpeed;
+  player.wheelAngle =
+    (player.wheelAngle + player.wheelSpeed * speedRatio * dt) % (Math.PI * 2);
+  player.pedalAngle =
+    (player.pedalAngle + player.pedalSpeed * speedRatio * dt) % (Math.PI * 2);
 }
 
 /**
