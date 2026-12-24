@@ -18,7 +18,7 @@ const WORLD = {
 
 const CONFIG = {
   title: "G0216: Cycling Draft",
-  subtitle: "2D Cartoon Sports Cycling Arena",
+  subtitle: "Level 1 • Drafting Training",
   maxDeltaTime: 0.05,
   backdropColor: "#0f172a",
 };
@@ -154,11 +154,11 @@ const AI_RIVAL_PRESETS = [
     id: "ai-1",
     name: "Volt",
     lane: 0,
-    x: 680,
-    baseSpeed: 215,
-    speedVariance: 14,
-    swayAmp: 6,
-    swayFreq: 1.2,
+    x: 700,
+    baseSpeed: 218,
+    speedVariance: 0, // consistent training pace
+    swayAmp: 0,
+    swayFreq: 0,
     phase: 0.4,
     colors: {
       frame: "#14b8a6",
@@ -182,11 +182,11 @@ const AI_RIVAL_PRESETS = [
     id: "ai-2",
     name: "Apex",
     lane: 1,
-    x: 840,
-    baseSpeed: 222,
-    speedVariance: 18,
-    swayAmp: 5,
-    swayFreq: 1.5,
+    x: 820,
+    baseSpeed: 220,
+    speedVariance: 0, // consistent training pace
+    swayAmp: 0,
+    swayFreq: 0,
     phase: 1.8,
     colors: {
       frame: "#ec4899",
@@ -210,11 +210,11 @@ const AI_RIVAL_PRESETS = [
     id: "ai-3",
     name: "Emerald",
     lane: 2,
-    x: 610,
-    baseSpeed: 210,
-    speedVariance: 12,
-    swayAmp: 7,
-    swayFreq: 1.0,
+    x: 640,
+    baseSpeed: 216,
+    speedVariance: 0, // consistent training pace
+    swayAmp: 0,
+    swayFreq: 0,
     phase: 3.1,
     colors: {
       frame: "#eab308",
@@ -231,34 +231,6 @@ const AI_RIVAL_PRESETS = [
       helmet: "#ef4444",
       helmetStripe: "#ffffff",
       shoe: "#38bdf8",
-      outline: "#0f172a",
-    },
-  },
-  {
-    id: "ai-4",
-    name: "Blaze",
-    lane: 2,
-    x: 1020,
-    baseSpeed: 226,
-    speedVariance: 16,
-    swayAmp: 4,
-    swayFreq: 1.7,
-    phase: 4.5,
-    colors: {
-      frame: "#f8fafc",
-      frameDark: "#cbd5e1",
-      tire: "#0f172a",
-      rim: "#fef08a",
-      spoke: "#cbd5e1",
-      metal: "#94a3b8",
-      jersey: "#f59e0b",
-      jerseyStripe: "#0f172a",
-      shorts: "#1e293b",
-      skin: "#ffdbac",
-      skinDark: "#f1c27d",
-      helmet: "#10b981",
-      helmetStripe: "#fef08a",
-      shoe: "#f8fafc",
       outline: "#0f172a",
     },
   },
@@ -785,6 +757,7 @@ function render(ctx, width, height) {
   drawSpeedHUD(ctx);
   drawEnergyHUD(ctx);
   drawScoreHUD(ctx);
+  drawTrainingBar(ctx);
   drawDraftNotice(ctx);
 
   ctx.restore();
@@ -1659,6 +1632,48 @@ function drawDraftNotice(ctx) {
   ctx.fillStyle = state.draftNotice.color;
   ctx.font = '800 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText(state.draftNotice.text, x, y + 1);
+
+  ctx.restore();
+}
+
+/**
+ * Draw a relaxed bottom training hint bar for Level 1 (no timer or pressure).
+ */
+function drawTrainingBar(ctx) {
+  const barW = 760;
+  const barH = 38;
+  const barX = (WORLD.width - barW) / 2;
+  const barY = WORLD.height - barH - 18;
+
+  ctx.save();
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+  ctx.strokeStyle = player.isDrafting ? "#38bdf8" : "#64748b";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  traceRoundedRect(ctx, barX, barY, barW, barH, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = '700 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+  if (player.isDrafting) {
+    ctx.fillStyle = "#7dd3fc";
+    ctx.fillText(
+      `GREAT POSITION! Stay tucked behind ${player.draftTarget.name} to save stamina & build your combo.`,
+      WORLD.width / 2,
+      barY + barH / 2 + 1
+    );
+  } else {
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillText(
+      "ARROW KEYS / WASD to steer & pace  •  Tuck into a cyan drafting zone behind a rider to conserve energy",
+      WORLD.width / 2,
+      barY + barH / 2 + 1
+    );
+  }
 
   ctx.restore();
 }
