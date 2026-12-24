@@ -366,6 +366,12 @@ const state = {
   view: { scale: 1, offsetX: 0, offsetY: 0 },
   keys: new Set(),
   roadScroll: 0,
+  score: 0,
+  draftTime: 0,
+  draftCombo: 1,
+  maxDraftCombo: 5,
+  particles: [],
+  particleTimer: 0,
   draftNotice: { text: "", color: "#38bdf8", timer: 0, duration: 1.2 },
   lastTimestamp: 0,
   elapsedTime: 0,
@@ -601,16 +607,39 @@ function updatePlayer(dt) {
   player.draftTarget = draftTarget;
   player.isDrafting = draftTarget !== null;
 
-  // Trigger brief visual notice when entering or leaving a drafting zone
+  // Trigger brief visual notice and manage continuous drafting combo/score
   if (player.isDrafting && !wasDrafting) {
-    state.draftNotice.text = `ENTERED DRAFT — ${draftTarget.name.toUpperCase()}`;
+    state.draftNotice.text = `DRAFTING ACTIVE — ${draftTarget.name.toUpperCase()}`;
     state.draftNotice.color = "#38bdf8";
     state.draftNotice.timer = state.draftNotice.duration;
   } else if (!player.isDrafting && wasDrafting) {
-    state.draftNotice.text = "LEFT DRAFT ZONE";
+    state.draftNotice.text = "LEFT DRAFT — COMBO RESET";
     state.draftNotice.color = "#fbbf24";
     state.draftNotice.timer = state.draftNotice.duration;
+    state.draftTime = 0;
+    state.draftCombo = 1;
   }
+
+  if (player.isDrafting) {
+    state.draftTime += dt;
+    state.draftCombo = Math.min(
+      state.maxDraftCombo,
+      1 + Math.floor(state.draftTime / 2.5)
+    );
+    // Continuous score bonus scaled by combo multiplier
+    state.score += 18 * state.draftCombo * dt;
+
+    // Emit energy-saving particles around the drafting cyclist
+    state.particleTimer += dt;
+    if (state.particleTimer >= 0.065) {
+      state.particleTimer = 0;
+      spawnDraftParticle(player);
+    }
+  } else {
+    state.particleTimer = 0;
+  }
+
+  updateParticles(dt);
 
   if (state.draftNotice.timer > 0) {
     state.draftNotice.timer = Math.max(0, state.draftNotice.timer - dt);
@@ -745,15 +774,17 @@ function render(ctx, width, height) {
     drawCyclist(ctx, cyclist);
   }
 
-  // Animated aerodynamic airflow streaks around the player when drafting
+  // Animated aerodynamic airflow streaks & energy-saving particles
   if (player.isDrafting) {
     drawDraftAirflow(ctx, player);
   }
+  drawParticles(ctx);
 
   drawTrees(ctx, SCENERY.foregroundTrees);
   drawTitleBadge(ctx);
   drawSpeedHUD(ctx);
   drawEnergyHUD(ctx);
+  drawScoreHUD(ctx);
   drawDraftNotice(ctx);
 
   ctx.restore();
@@ -1753,11 +1784,11 @@ function drawEnergyHUD(ctx) {
   ctx.fillRect(barX + barW * 0.25, barY, 2, barH);
   ctx.fillRect(barX + barW * 0.6, barY, 2, barH);
 
-  // Floating DRAFTING indicator badge when active
+  // Floating DRAFTING ACTIVE indicator badge when active
   if (player.isDrafting) {
     const badgeX = panelX + panelW + 12;
     const badgeY = panelY + 9;
-    const badgeW = 148;
+    const badgeW = 166;
     const badgeH = 42;
 
     ctx.fillStyle = "#0ea5e9";
@@ -1771,11 +1802,103 @@ function drawEnergyHUD(ctx) {
     ctx.textAlign = "center";
     ctx.fillStyle = "#ffffff";
     ctx.font = '800 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText("DRAFTING!", badgeX + badgeW / 2, badgeY + 15);
-    ctx.fillStyle = "#e0f2fe";
-    ctx.font = '700 10px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText("ENERGY SAVED", badgeX + badgeW / 2, badgeY + 30);
+    ctx.fillText("DRAFTING ACTIVE", badgeX + badgeW / 2, badgeY + 15);
+    ctx.fillStyle = "#fef08a";
+    ctx.font = '800 10px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(`${state.draftCombo}x COMBO • +${18 * state.draftCombo}/s`, badgeX + badgeW / 2, badgeY + 30);
   }
+
+  ctx.restore();
+}
+
+/**
+ * Spawn a glowing cyan/white energy-saving particle near the drafting cyclist.
+ */
+function spawnDraftParticle(cyclist) {
+  state.particles.push({
+    x: cyclist.x + 28 + (Math.random() - 0.5) * 44,
+    y: cyclist.y - 24 + (Math.random() - 0.5) * 52,
+    vx: -70 - Math.random() * 80,
+    vy: -22 + (Math.random() - 0.5) * 28,
+    radius: 2.5 + Math.random() * 3.5,
+    life: 0.45 + Math.random() * 0.25,
+    maxLife: 0.7,
+    color: Math.random() > 0.35 ? "#7dd3fc" : "#fef08a",
+  });
+}
+
+/**
+ * Update and prune active energy-saving particles.
+ */
+function updateParticles(dt) {
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const p = state.particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.life -= dt;
+    if (p.life <= 0) {
+      state.particles.splice(i, 1);
+    }
+  }
+}
+
+/**
+ * Render active energy-saving particles.
+ */
+function drawParticles(ctx) {
+  ctx.save();
+  for (const p of state.particles) {
+    const alpha = Math.max(0, p.life / p.maxLife);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius * (0.6 + alpha * 0.5), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draw the score and drafting combo multiplier HUD in the top-right corner.
+ */
+function drawScoreHUD(ctx) {
+  const panelW = 196;
+  const panelH = 74;
+  const panelX = WORLD.width - panelW - 24;
+  const panelY = 24;
+
+  ctx.save();
+
+  // Drop shadow
+  ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+  drawRoundedRect(ctx, panelX + 3, panelY + 4, panelW, panelH, 14);
+
+  // Panel background
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.strokeStyle = player.isDrafting ? "#fde047" : "#475569";
+  ctx.lineWidth = player.isDrafting ? 3 : 2.5;
+  ctx.beginPath();
+  traceRoundedRect(ctx, panelX, panelY, panelW, panelH, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = '700 11px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText("SCORE", panelX + 16, panelY + 20);
+
+  // Combo pill on the top right
+  ctx.textAlign = "right";
+  ctx.fillStyle = player.isDrafting ? "#fde047" : "#64748b";
+  ctx.font = '800 12px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(`${state.draftCombo}x COMBO`, panelX + panelW - 16, panelY + 20);
+
+  // Score value
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = '800 28px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(String(Math.floor(state.score)), panelX + 16, panelY + 48);
 
   ctx.restore();
 }
