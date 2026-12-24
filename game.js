@@ -91,6 +91,33 @@ const SCENERY = {
   ],
 };
 
+const player = {
+  x: 420,
+  y: WORLD.roadTopY + (WORLD.roadBottomY - WORLD.roadTopY) * 0.52,
+  scale: 1.15,
+  wheelAngle: 0,
+  pedalAngle: 0,
+  wheelSpeed: 7.5, // radians/sec
+  pedalSpeed: 6.2, // radians/sec
+  colors: {
+    frame: "#f97316",
+    frameDark: "#c2410c",
+    tire: "#0f172a",
+    rim: "#e2e8f0",
+    spoke: "#cbd5e1",
+    metal: "#94a3b8",
+    jersey: "#ef4444",
+    jerseyStripe: "#fde047",
+    shorts: "#1e293b",
+    skin: "#fdba74",
+    skinDark: "#fb923c",
+    helmet: "#38bdf8",
+    helmetStripe: "#ffffff",
+    shoe: "#f8fafc",
+    outline: "#0f172a",
+  },
+};
+
 const state = {
   canvas: null,
   ctx: null,
@@ -202,7 +229,7 @@ function gameLoop(timestamp) {
 }
 
 /**
- * Advance lightweight ambient animation state (drifting clouds).
+ * Advance lightweight ambient and cyclist animation state.
  * @param {number} dt - Clamped frame delta time in seconds.
  */
 function update(dt) {
@@ -214,6 +241,10 @@ function update(dt) {
       cloud.x = -140;
     }
   }
+
+  // Smooth wheel rotation and pedaling cadence
+  player.wheelAngle = (player.wheelAngle + player.wheelSpeed * dt) % (Math.PI * 2);
+  player.pedalAngle = (player.pedalAngle + player.pedalSpeed * dt) % (Math.PI * 2);
 }
 
 /**
@@ -242,6 +273,7 @@ function render(ctx, width, height) {
   drawTrees(ctx, SCENERY.trees);
   drawRoad(ctx);
   drawStartFinishBanner(ctx);
+  drawCyclist(ctx, player);
   drawTrees(ctx, SCENERY.foregroundTrees);
   drawTitleBadge(ctx);
 
@@ -594,6 +626,300 @@ function drawPineTree(ctx, x, y, scale) {
   ctx.lineTo(18, -82);
   ctx.closePath();
   ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Draw the player cyclist and bicycle with rotating wheels and animated pedaling.
+ */
+function drawCyclist(ctx, cyclist) {
+  const c = cyclist.colors;
+  const wheelRadius = 24;
+  const rearWheel = { x: -34, y: -wheelRadius };
+  const frontWheel = { x: 34, y: -wheelRadius };
+  const bottomBracket = { x: -4, y: -22 };
+  const seatPost = { x: -17, y: -50 };
+  const headTube = { x: 22, y: -52 };
+  const crankRadius = 11;
+
+  // Subtle torso bob synced with pedaling stroke
+  const bobY = Math.sin(cyclist.pedalAngle * 2) * 1.8;
+
+  // Pedal positions (opposite sides of the crank)
+  const backPedal = {
+    x: bottomBracket.x + Math.cos(cyclist.pedalAngle + Math.PI) * crankRadius,
+    y: bottomBracket.y + Math.sin(cyclist.pedalAngle + Math.PI) * crankRadius,
+  };
+  const frontPedal = {
+    x: bottomBracket.x + Math.cos(cyclist.pedalAngle) * crankRadius,
+    y: bottomBracket.y + Math.sin(cyclist.pedalAngle) * crankRadius,
+  };
+
+  const hip = { x: seatPost.x + 2, y: seatPost.y - 6 + bobY };
+  const shoulder = { x: 10, y: -74 + bobY };
+  const handlebar = { x: 30, y: -58 };
+
+  ctx.save();
+  ctx.translate(cyclist.x, cyclist.y);
+  ctx.scale(cyclist.scale, cyclist.scale);
+
+  // Ground shadow under the bicycle
+  ctx.fillStyle = PALETTE.shadow;
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 58, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Back leg (drawn behind the bike frame)
+  drawCyclistLeg(ctx, hip, backPedal, c, true);
+
+  // Rotating wheels
+  drawBikeWheel(ctx, rearWheel.x, rearWheel.y, wheelRadius, cyclist.wheelAngle, c);
+  drawBikeWheel(ctx, frontWheel.x, frontWheel.y, wheelRadius, cyclist.wheelAngle, c);
+
+  // Bicycle frame
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = c.frame;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  // Rear triangle
+  ctx.moveTo(rearWheel.x, rearWheel.y);
+  ctx.lineTo(bottomBracket.x, bottomBracket.y);
+  ctx.lineTo(seatPost.x, seatPost.y);
+  ctx.closePath();
+  // Main triangle
+  ctx.moveTo(bottomBracket.x, bottomBracket.y);
+  ctx.lineTo(headTube.x, headTube.y);
+  ctx.lineTo(seatPost.x, seatPost.y);
+  // Fork
+  ctx.moveTo(headTube.x, headTube.y);
+  ctx.lineTo(frontWheel.x, frontWheel.y);
+  ctx.stroke();
+
+  // Handlebar stem & drop bar
+  ctx.strokeStyle = c.outline;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(headTube.x, headTube.y);
+  ctx.lineTo(25, -60);
+  ctx.lineTo(handlebar.x, handlebar.y);
+  ctx.quadraticCurveTo(36, -56, 33, -49);
+  ctx.stroke();
+
+  // Seatpost & racing saddle
+  ctx.strokeStyle = c.outline;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(seatPost.x, seatPost.y);
+  ctx.lineTo(seatPost.x - 2, seatPost.y - 6);
+  ctx.stroke();
+
+  ctx.fillStyle = c.outline;
+  ctx.beginPath();
+  ctx.ellipse(seatPost.x - 2, seatPost.y - 7, 9, 3, -0.05, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Chainring & crank arms
+  ctx.fillStyle = c.metal;
+  ctx.strokeStyle = c.outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(bottomBracket.x, bottomBracket.y, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = c.outline;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(bottomBracket.x, bottomBracket.y);
+  ctx.lineTo(frontPedal.x, frontPedal.y);
+  ctx.stroke();
+
+  // Front pedal platform
+  ctx.fillStyle = c.outline;
+  ctx.fillRect(frontPedal.x - 4, frontPedal.y - 2, 8, 4);
+
+  // Back arm
+  ctx.strokeStyle = c.skinDark;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(shoulder.x, shoulder.y);
+  ctx.lineTo(shoulder.x + 12, shoulder.y + 10);
+  ctx.lineTo(handlebar.x - 1, handlebar.y);
+  ctx.stroke();
+
+  // Torso (aerodynamic racing tuck)
+  ctx.fillStyle = c.jersey;
+  ctx.strokeStyle = c.outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(hip.x - 6, hip.y + 2);
+  ctx.quadraticCurveTo(hip.x - 8, shoulder.y - 4, shoulder.x + 2, shoulder.y - 4);
+  ctx.lineTo(shoulder.x + 6, shoulder.y + 9);
+  ctx.lineTo(hip.x + 8, hip.y + 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Yellow racing stripe on jersey
+  ctx.strokeStyle = c.jerseyStripe;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(hip.x - 3, hip.y - 3);
+  ctx.lineTo(shoulder.x + 2, shoulder.y + 3);
+  ctx.stroke();
+
+  // Head & aerodynamic helmet
+  const headX = shoulder.x + 11;
+  const headY = shoulder.y - 10;
+
+  ctx.fillStyle = c.skin;
+  ctx.strokeStyle = c.outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(headX, headY, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Sunglasses visor
+  ctx.fillStyle = c.outline;
+  ctx.fillRect(headX + 2, headY - 3, 7, 4);
+
+  // Helmet shell
+  ctx.fillStyle = c.helmet;
+  ctx.beginPath();
+  ctx.arc(headX - 1, headY - 3, 10.5, Math.PI * 0.95, Math.PI * 2.05);
+  ctx.lineTo(headX - 15, headY - 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Helmet racing stripe
+  ctx.fillStyle = c.helmetStripe;
+  ctx.beginPath();
+  ctx.arc(headX - 1, headY - 4, 8, Math.PI * 1.15, Math.PI * 1.75);
+  ctx.fill();
+
+  // Front leg (drawn over the bike frame)
+  drawCyclistLeg(ctx, hip, frontPedal, c, false);
+
+  // Front arm (jersey sleeve + forearm gripping bars)
+  ctx.strokeStyle = c.jersey;
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(shoulder.x, shoulder.y + 1);
+  ctx.lineTo(shoulder.x + 10, shoulder.y + 8);
+  ctx.stroke();
+
+  ctx.strokeStyle = c.skin;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(shoulder.x + 9, shoulder.y + 7);
+  ctx.lineTo(shoulder.x + 15, shoulder.y + 12);
+  ctx.lineTo(handlebar.x, handlebar.y + 1);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Draw a rotating bicycle wheel with tire, rim, spokes, and hub.
+ */
+function drawBikeWheel(ctx, x, y, radius, angle, c) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Tire
+  ctx.strokeStyle = c.tire;
+  ctx.lineWidth = 5.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Inner rim
+  ctx.strokeStyle = c.rim;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius - 3, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Rotating spokes
+  ctx.save();
+  ctx.rotate(angle);
+  ctx.strokeStyle = c.spoke;
+  ctx.lineWidth = 1.4;
+  const spokeCount = 6;
+  for (let i = 0; i < spokeCount; i++) {
+    const a = (i * Math.PI * 2) / spokeCount;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * (radius - 3), Math.sin(a) * (radius - 3));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Hub
+  ctx.fillStyle = c.outline;
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Draw an articulated cyclist leg using 2-bone inverse kinematics.
+ */
+function drawCyclistLeg(ctx, hip, foot, c, isBack) {
+  const thighLen = 20;
+  const shinLen = 20;
+
+  const dx = foot.x - hip.x;
+  const dy = foot.y - hip.y;
+  const dist = Math.min(Math.hypot(dx, dy), thighLen + shinLen - 0.5);
+
+  const baseAngle = Math.atan2(dy, dx);
+  const cosAngle =
+    (thighLen * thighLen + dist * dist - shinLen * shinLen) / (2 * thighLen * dist);
+  const kneeOffset = Math.acos(Math.max(-1, Math.min(1, cosAngle)));
+
+  // Bend knee forward (towards +x)
+  const kneeAngle = baseAngle - kneeOffset;
+  const knee = {
+    x: hip.x + Math.cos(kneeAngle) * thighLen,
+    y: hip.y + Math.sin(kneeAngle) * thighLen,
+  };
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Shorts / upper thigh
+  ctx.strokeStyle = isBack ? "#0f172a" : c.shorts;
+  ctx.lineWidth = 8.5;
+  ctx.beginPath();
+  ctx.moveTo(hip.x, hip.y);
+  ctx.lineTo(hip.x + (knee.x - hip.x) * 0.68, hip.y + (knee.y - hip.y) * 0.68);
+  ctx.stroke();
+
+  // Exposed knee & lower leg
+  ctx.strokeStyle = isBack ? c.skinDark : c.skin;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(hip.x + (knee.x - hip.x) * 0.68, hip.y + (knee.y - hip.y) * 0.68);
+  ctx.lineTo(knee.x, knee.y);
+  ctx.lineTo(foot.x, foot.y);
+  ctx.stroke();
+
+  // Cycling shoe
+  ctx.fillStyle = isBack ? "#cbd5e1" : c.shoe;
+  ctx.strokeStyle = c.outline;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.ellipse(foot.x + 2, foot.y + 1, 6.5, 3.2, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 
   ctx.restore();
 }
