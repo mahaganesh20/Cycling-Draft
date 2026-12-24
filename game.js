@@ -120,6 +120,10 @@ const player = {
   lane: 1,
   scale: 1.12,
   speed: PLAYER_LIMITS.cruiseSpeed, // logical px/sec reference speed
+  energy: 100,
+  maxEnergy: 100,
+  isDrafting: false,
+  draftTarget: null,
   wheelAngle: 0,
   pedalAngle: 0,
   wheelSpeed: 7.5,
@@ -590,16 +594,43 @@ function updatePlayer(dt) {
     player.vy = 0;
   }
 
+  // Detect if the player is inside the drafting zone behind any AI cyclist
+  const draftTarget = getDraftingTarget(player, aiCyclists);
+  player.draftTarget = draftTarget;
+  player.isDrafting = draftTarget !== null;
+
+  // Energy / stamina management (dramatically reduced consumption while drafting)
+  const draftSavingsFactor = player.isDrafting ? 0.28 : 1.0;
+  if (inputX > 0 && player.energy > 0) {
+    player.energy = Math.max(0, player.energy - 14 * draftSavingsFactor * dt);
+  } else if (inputX < 0) {
+    const recovery = player.isDrafting ? 12 : 7;
+    player.energy = Math.min(player.maxEnergy, player.energy + recovery * dt);
+  } else {
+    const delta = player.isDrafting ? 5 : -2.2;
+    player.energy = Math.max(0, Math.min(player.maxEnergy, player.energy + delta * dt));
+  }
+
+  // Slight slipstream speed cap boost when drafting
+  const effectiveMaxSpeed =
+    player.energy <= 0
+      ? PLAYER_LIMITS.cruiseSpeed + 20
+      : player.isDrafting
+      ? PLAYER_LIMITS.maxSpeed + 24
+      : PLAYER_LIMITS.maxSpeed;
+
   // Realistic arcade-style cycling speed system:
   // accelerate, brake/decelerate, or gradually coast toward cruise speed
   if (inputX > 0) {
-    player.speed += PLAYER_LIMITS.speedAccel * dt;
+    const accelBonus = player.isDrafting ? 1.25 : 1.0;
+    player.speed += PLAYER_LIMITS.speedAccel * accelBonus * dt;
   } else if (inputX < 0) {
     player.speed -= PLAYER_LIMITS.speedBrake * dt;
   } else if (player.speed > PLAYER_LIMITS.cruiseSpeed) {
+    const dragFactor = player.isDrafting ? 0.45 : 1.0;
     player.speed = Math.max(
       PLAYER_LIMITS.cruiseSpeed,
-      player.speed - PLAYER_LIMITS.speedDrag * dt
+      player.speed - PLAYER_LIMITS.speedDrag * dragFactor * dt
     );
   } else if (player.speed < PLAYER_LIMITS.cruiseSpeed) {
     player.speed = Math.min(
@@ -610,7 +641,7 @@ function updatePlayer(dt) {
 
   player.speed = Math.max(
     PLAYER_LIMITS.minSpeed,
-    Math.min(PLAYER_LIMITS.maxSpeed, player.speed)
+    Math.min(effectiveMaxSpeed, player.speed)
   );
 
   // Scroll the road markings and curbs smoothly at the player's current speed
@@ -688,15 +719,26 @@ function render(ctx, width, height) {
   drawRoad(ctx);
   drawStartFinishBanner(ctx);
 
+  // Subtle slipstream zone highlight behind the lead cyclist when drafting
+  if (player.isDrafting && player.draftTarget) {
+    drawDraftZoneEffect(ctx, player.draftTarget, player);
+  }
+
   // Depth-sort player and AI cyclists by Y so lower riders overlap higher ones
   const allCyclists = [player, ...aiCyclists].sort((a, b) => a.y - b.y);
   for (const cyclist of allCyclists) {
     drawCyclist(ctx, cyclist);
   }
 
+  // Animated aerodynamic airflow streaks around the player when drafting
+  if (player.isDrafting) {
+    drawDraftAirflow(ctx, player);
+  }
+
   drawTrees(ctx, SCENERY.foregroundTrees);
   drawTitleBadge(ctx);
   drawSpeedHUD(ctx);
+  drawEnergyHUD(ctx);
 
   ctx.restore();
 }
@@ -1454,6 +1496,149 @@ function drawSpeedHUD(ctx) {
   ctx.fillStyle = barColor;
   const fillW = Math.max(8, barW * clampedRatio);
   drawRoundedRect(ctx, barX, barY, fillW, barH, 4);
+
+  ctx.restore();
+}
+
+/**
+ * Draw the glowing slipstream tunnel connecting the lead cyclist to the player.
+ */
+function drawDraftZoneEffect(ctx, lead, trailing) {
+  const pulse = 0.75 + Math.sin(state.elapsedTime * 10) * 0.2;
+  const startX = lead.x - 42;
+  const endX = trailing.x - 48;
+  const halfH = 26;
+
+  ctx.save();
+  const grad = ctx.createLinearGradient(startX, lead.y, endX, trailing.y);
+  grad.addColorStop(0, `rgba(56, 189, 248, ${0.08 * pulse})`);
+  grad.addColorStop(0.5, `rgba(56, 189, 248, ${0.24 * pulse})`);
+  grad.addColorStop(1, `rgba(56, 189, 248, ${0.04 * pulse})`);
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(startX, lead.y - 54);
+  ctx.lineTo(endX, trailing.y - halfH - 22);
+  ctx.lineTo(endX, trailing.y + 4);
+  ctx.lineTo(startX, lead.y - 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draw animated aerodynamic airflow lines streaming around the drafting player.
+ */
+function drawDraftAirflow(ctx, cyclist) {
+  const t = state.elapsedTime * 14;
+  ctx.save();
+  ctx.lineCap = "round";
+
+  const streaks = [
+    { dy: -78, len: 52, speed: 1.0, phase: 0.0 },
+    { dy: -56, len: 66, speed: 1.25, phase: 1.4 },
+    { dy: -36, len: 58, speed: 1.1, phase: 2.8 },
+    { dy: -18, len: 46, speed: 0.9, phase: 4.1 },
+  ];
+
+  for (const s of streaks) {
+    const travel = ((t * s.speed + s.phase) % 1.6) / 1.6;
+    const xStart = cyclist.x + 68 - travel * 160;
+    const y = cyclist.y + s.dy + Math.sin(t + s.phase) * 3;
+    const alpha = Math.sin(travel * Math.PI) * 0.85;
+
+    ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(xStart, y);
+    ctx.quadraticCurveTo(xStart - s.len * 0.5, y - 5, xStart - s.len, y);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draw the energy / stamina bar and active DRAFTING status badge.
+ */
+function drawEnergyHUD(ctx) {
+  const panelX = 24;
+  const panelY = 110;
+  const panelW = 196;
+  const panelH = 54;
+  const ratio = Math.max(0, Math.min(1, player.energy / player.maxEnergy));
+
+  ctx.save();
+
+  // Drop shadow
+  ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+  drawRoundedRect(ctx, panelX + 3, panelY + 4, panelW, panelH, 12);
+
+  // Panel background
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  ctx.strokeStyle = player.isDrafting ? "#38bdf8" : "#475569";
+  ctx.lineWidth = player.isDrafting ? 3 : 2.5;
+  ctx.beginPath();
+  traceRoundedRect(ctx, panelX, panelY, panelW, panelH, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Label & percentage
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = '700 11px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText("ENERGY", panelX + 16, panelY + 18);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = player.isDrafting ? "#7dd3fc" : "#f8fafc";
+  ctx.fillText(`${Math.round(player.energy)}%`, panelX + panelW - 16, panelY + 18);
+
+  // Energy bar track
+  const barX = panelX + 16;
+  const barY = panelY + 32;
+  const barW = panelW - 32;
+  const barH = 10;
+
+  ctx.fillStyle = "#334155";
+  drawRoundedRect(ctx, barX, barY, barW, barH, 5);
+
+  // Fill color based on remaining energy / drafting state
+  let fillColor = "#22c55e";
+  if (player.isDrafting) {
+    fillColor = "#38bdf8";
+  } else if (ratio < 0.25) {
+    fillColor = "#ef4444";
+  } else if (ratio < 0.5) {
+    fillColor = "#fde047";
+  }
+
+  ctx.fillStyle = fillColor;
+  drawRoundedRect(ctx, barX, barY, Math.max(8, barW * ratio), barH, 5);
+
+  // Floating DRAFTING indicator badge when active
+  if (player.isDrafting) {
+    const badgeX = panelX + panelW + 12;
+    const badgeY = panelY + 6;
+    const badgeW = 148;
+    const badgeH = 42;
+
+    ctx.fillStyle = "#0ea5e9";
+    ctx.strokeStyle = "#e0f2fe";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    traceRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '800 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText("DRAFTING!", badgeX + badgeW / 2, badgeY + 15);
+    ctx.fillStyle = "#e0f2fe";
+    ctx.font = '700 10px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText("ENERGY SAVED", badgeX + badgeW / 2, badgeY + 30);
+  }
 
   ctx.restore();
 }
