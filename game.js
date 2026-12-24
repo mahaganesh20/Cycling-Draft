@@ -339,6 +339,7 @@ const state = {
   keys: new Set(),
   roadScroll: 0,
   score: 0,
+  bestScore: Number(localStorage.getItem("g0216_best_score") || 0),
   draftTime: 0,
   draftCombo: 1,
   maxDraftCombo: 5,
@@ -620,7 +621,9 @@ function updatePlayer(dt) {
   // Trigger brief visual notice and manage continuous drafting combo/score
   if (player.isDrafting && !wasDrafting) {
     state.level1.draftEntries += 1;
-    state.draftNotice.text = `DRAFTING ACTIVE — ${draftTarget.name.toUpperCase()}`;
+    // Drafting chain entry bonus
+    addScore(25 * state.draftCombo);
+    state.draftNotice.text = `DRAFTING ACTIVE — +${25 * state.draftCombo} PTS`;
     state.draftNotice.color = "#38bdf8";
     state.draftNotice.timer = state.draftNotice.duration;
   } else if (!player.isDrafting && wasDrafting) {
@@ -639,8 +642,8 @@ function updatePlayer(dt) {
       state.maxDraftCombo,
       1 + Math.floor(state.draftTime / 2.5)
     );
-    // Continuous score bonus scaled by combo multiplier
-    state.score += 18 * state.draftCombo * dt;
+    // Continuous drafting + energy conservation score bonus scaled by combo multiplier
+    addScore((18 * state.draftCombo + 4) * dt);
 
     // Emit energy-saving particles around the drafting cyclist
     state.particleTimer += dt;
@@ -1862,15 +1865,18 @@ function updateLevel1Objectives() {
 
   if (!o.completed.entries && o.draftEntries >= o.draftEntriesGoal) {
     o.completed.entries = true;
-    showNotice("OBJECTIVE COMPLETE: ENTER 3 DRAFT ZONES!", "#22c55e");
+    addScore(100);
+    showNotice("OBJECTIVE COMPLETE: +100 PTS!", "#22c55e");
   }
   if (!o.completed.hold && o.bestDraftHold >= o.draftHoldGoal) {
     o.completed.hold = true;
-    showNotice("OBJECTIVE COMPLETE: 4s DRAFT HOLD!", "#22c55e");
+    addScore(100);
+    showNotice("OBJECTIVE COMPLETE: +100 PTS!", "#22c55e");
   }
   if (!o.completed.energy && o.energySaved >= o.energySavedGoal) {
     o.completed.energy = true;
-    showNotice("OBJECTIVE COMPLETE: ENERGY SAVED!", "#22c55e");
+    addScore(100);
+    showNotice("OBJECTIVE COMPLETE: +100 PTS!", "#22c55e");
   }
 
   if (
@@ -1881,6 +1887,7 @@ function updateLevel1Objectives() {
     o.completed.energy
   ) {
     o.allComplete = true;
+    addScore(250);
     showLevelCompleteScreen();
   }
 }
@@ -2603,10 +2610,26 @@ function drawParticles(ctx) {
 }
 
 /**
- * Draw the score and drafting combo multiplier HUD in the top-right corner.
+ * Add points to the current score and persist the best score in localStorage.
+ */
+function addScore(points) {
+  state.score += points;
+  const rounded = Math.floor(state.score);
+  if (rounded > state.bestScore) {
+    state.bestScore = rounded;
+    try {
+      localStorage.setItem("g0216_best_score", String(state.bestScore));
+    } catch (_err) {
+      // Ignore storage errors in restricted contexts
+    }
+  }
+}
+
+/**
+ * Draw the score, best score, and drafting combo multiplier HUD in the top-right corner.
  */
 function drawScoreHUD(ctx) {
-  const panelW = 196;
+  const panelW = 212;
   const panelH = 74;
   const panelX = WORLD.width - panelW - 24;
   const panelY = 24;
@@ -2643,6 +2666,12 @@ function drawScoreHUD(ctx) {
   ctx.fillStyle = "#f8fafc";
   ctx.font = '800 28px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText(String(Math.floor(state.score)), panelX + 16, panelY + 48);
+
+  // Best score readout
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = '700 11px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(`BEST ${state.bestScore}`, panelX + panelW - 16, panelY + 52);
 
   ctx.restore();
 }
