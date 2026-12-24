@@ -774,6 +774,12 @@ function updatePlayer(dt) {
   if (state.level === 2) {
     updateLevel2Challenge(dt);
   }
+
+  // Lose condition: energy depleted to zero
+  if (!state.paused && player.energy <= 0) {
+    showLevelCompleteScreen("OUT OF ENERGY", "Conserve Stamina by Drafting!", true);
+  }
+
   updateParticles(dt);
 
   if (state.draftNotice.timer > 0) {
@@ -2018,13 +2024,13 @@ function updateLevel2Challenge(dt) {
 
   if (l2.completed.score && l2.completed.hold) {
     l2.finished = true;
-    showLevelCompleteScreen("LEVEL 2 COMPLETE", "Pack Racing Mastered!");
+    showLevelCompleteScreen("LEVEL 2 COMPLETE", "Pack Racing Mastered!", false);
   } else if (l2.blockerHits >= l2.maxBlockerHits) {
     l2.finished = true;
-    showLevelCompleteScreen("RACE OVER", "Too Many Blocker Hits!");
+    showLevelCompleteScreen("RACE OVER", "Too Many Blocker Hits!", true);
   } else if (l2.timeRemaining <= 0) {
     l2.finished = true;
-    showLevelCompleteScreen("TIME UP", "Try Drafting Earlier!");
+    showLevelCompleteScreen("TIME UP", "Try Drafting Earlier!", true);
   }
 }
 
@@ -2064,7 +2070,7 @@ function drawRaceTimerHUD(ctx) {
 /**
  * Display the level completion modal with final stats and performance rating.
  */
-function showLevelCompleteScreen(badgeText, titleText) {
+function showLevelCompleteScreen(badgeText, titleText, isLose) {
   state.paused = true;
   state.keys.clear();
 
@@ -2073,13 +2079,15 @@ function showLevelCompleteScreen(badgeText, titleText) {
   const energySaved = Math.floor(state.level1.energySaved);
 
   let stars = "★☆☆";
-  let rating = "BRONZE RATING";
-  if (score >= 450 && draftTime >= 10) {
+  let rating = isLose ? "TRY AGAIN" : "BRONZE RATING";
+  if (!isLose && score >= 450 && draftTime >= 10) {
     stars = "★★★";
     rating = "GOLD RATING";
-  } else if (score >= 250 || draftTime >= 6) {
+  } else if (!isLose && (score >= 250 || draftTime >= 6)) {
     stars = "★★☆";
     rating = "SILVER RATING";
+  } else if (isLose) {
+    stars = "☆☆☆";
   }
 
   const overlay = document.getElementById("levelCompleteOverlay");
@@ -2090,14 +2098,22 @@ function showLevelCompleteScreen(badgeText, titleText) {
   const statEnergySaved = document.getElementById("statEnergySaved");
   const ratingStars = document.getElementById("ratingStars");
   const ratingLabel = document.getElementById("ratingLabel");
+  const continueBtn = document.getElementById("continueBtn");
 
-  if (badgeEl) badgeEl.textContent = badgeText || "LEVEL 1 COMPLETE";
+  if (badgeEl) {
+    badgeEl.textContent = badgeText || "LEVEL 1 COMPLETE";
+    badgeEl.style.background = isLose ? "#ef4444" : "#22c55e";
+    badgeEl.style.color = isLose ? "#fef2f2" : "#052e16";
+  }
   if (titleEl) titleEl.textContent = titleText || "Drafting Mastered!";
   if (statScore) statScore.textContent = String(score);
   if (statDraftTime) statDraftTime.textContent = `${draftTime.toFixed(1)}s`;
   if (statEnergySaved) statEnergySaved.textContent = String(energySaved);
   if (ratingStars) ratingStars.textContent = stars;
   if (ratingLabel) ratingLabel.textContent = rating;
+  if (continueBtn) {
+    continueBtn.style.display = !isLose && state.level === 1 ? "" : "none";
+  }
   if (overlay) overlay.classList.remove("hidden");
 }
 
