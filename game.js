@@ -350,6 +350,8 @@ const state = {
   draftNotice: { text: "", color: "#38bdf8", timer: 0, duration: 1.2 },
   level: 1,
   paused: false,
+  soundEnabled: true,
+  audioCtx: null,
   totalDraftTime: 0,
   level1: {
     draftEntries: 0,
@@ -435,15 +437,90 @@ function bindEvents() {
   const mainMenuBtn = document.getElementById("mainMenuBtn");
   const playLevel1Btn = document.getElementById("playLevel1Btn");
   const playLevel2Btn = document.getElementById("playLevel2Btn");
+  const soundBtn = document.getElementById("soundBtn");
 
-  if (continueBtn) continueBtn.addEventListener("click", startLevel2);
-  if (restartBtn) restartBtn.addEventListener("click", restartCurrentLevel);
-  if (pauseBtn) pauseBtn.addEventListener("click", togglePause);
-  if (resumeBtn) resumeBtn.addEventListener("click", resumeGame);
-  if (pauseRestartBtn) pauseRestartBtn.addEventListener("click", restartCurrentLevel);
-  if (mainMenuBtn) mainMenuBtn.addEventListener("click", showMainMenu);
-  if (playLevel1Btn) playLevel1Btn.addEventListener("click", startLevel1);
-  if (playLevel2Btn) playLevel2Btn.addEventListener("click", startLevel2);
+  if (continueBtn) continueBtn.addEventListener("click", () => { playSfx("click"); startLevel2(); });
+  if (restartBtn) restartBtn.addEventListener("click", () => { playSfx("click"); restartCurrentLevel(); });
+  if (pauseBtn) pauseBtn.addEventListener("click", () => { playSfx("click"); togglePause(); });
+  if (resumeBtn) resumeBtn.addEventListener("click", () => { playSfx("click"); resumeGame(); });
+  if (pauseRestartBtn) pauseRestartBtn.addEventListener("click", () => { playSfx("click"); restartCurrentLevel(); });
+  if (mainMenuBtn) mainMenuBtn.addEventListener("click", () => { playSfx("click"); showMainMenu(); });
+  if (playLevel1Btn) playLevel1Btn.addEventListener("click", () => { playSfx("click"); startLevel1(); });
+  if (playLevel2Btn) playLevel2Btn.addEventListener("click", () => { playSfx("click"); startLevel2(); });
+  if (soundBtn) soundBtn.addEventListener("click", toggleSound);
+}
+
+/**
+ * Toggle sound effects on or off and update the HUD button label.
+ */
+function toggleSound() {
+  state.soundEnabled = !state.soundEnabled;
+  const btn = document.getElementById("soundBtn");
+  if (btn) {
+    btn.textContent = state.soundEnabled ? "🔊 Sound" : "🔇 Muted";
+    btn.classList.toggle("muted", !state.soundEnabled);
+  }
+  if (state.soundEnabled) {
+    playSfx("click");
+  }
+}
+
+/**
+ * Play lightweight synthesized Web Audio API sound effects (no external files).
+ */
+function playSfx(type) {
+  if (!state.soundEnabled) {
+    return;
+  }
+  try {
+    if (!state.audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      state.audioCtx = new AudioCtx();
+    }
+    if (state.audioCtx.state === "suspended") {
+      state.audioCtx.resume();
+    }
+    const ctx = state.audioCtx;
+    const now = ctx.currentTime;
+
+    const tone = (freq, endFreq, dur, wave = "sine", vol = 0.08, delay = 0) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq !== freq) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + delay + dur);
+      }
+      gain.gain.setValueAtTime(vol, now + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    };
+
+    if (type === "click") {
+      tone(520, 660, 0.055, "triangle", 0.06);
+    } else if (type === "draft") {
+      tone(380, 740, 0.16, "sine", 0.07);
+      tone(580, 920, 0.18, "triangle", 0.05, 0.06);
+    } else if (type === "collision") {
+      tone(150, 52, 0.18, "sawtooth", 0.09);
+    } else if (type === "objective") {
+      tone(523, 523, 0.1, "triangle", 0.08, 0);
+      tone(659, 659, 0.14, "triangle", 0.08, 0.09);
+    } else if (type === "win") {
+      tone(523, 523, 0.12, "triangle", 0.08, 0);
+      tone(659, 659, 0.12, "triangle", 0.08, 0.1);
+      tone(784, 784, 0.22, "triangle", 0.09, 0.2);
+    } else if (type === "lose") {
+      tone(300, 200, 0.18, "sawtooth", 0.06, 0);
+      tone(200, 110, 0.28, "sawtooth", 0.06, 0.15);
+    }
+  } catch (_err) {
+    // Gracefully ignore audio errors
+  }
 }
 
 /**
@@ -729,6 +806,7 @@ function updatePlayer(dt) {
     state.level1.draftEntries += 1;
     // Drafting chain entry bonus
     addScore(25 * state.draftCombo);
+    playSfx("draft");
     state.draftNotice.text = `DRAFTING ACTIVE — +${25 * state.draftCombo} PTS`;
     state.draftNotice.color = "#38bdf8";
     state.draftNotice.timer = state.draftNotice.duration;
@@ -972,7 +1050,10 @@ function render(ctx, width, height) {
     }
   }
 
-  // Animated aerodynamic airflow streaks & energy-saving particles
+  // Animated aerodynamic airflow streaks, speed lines & energy-saving particles
+  if (player.speed > 260) {
+    drawSpeedLines(ctx);
+  }
   if (player.isDrafting) {
     drawDraftAirflow(ctx, player);
   }
@@ -1958,6 +2039,7 @@ function resolvePlayerCyclistCollisions() {
 
     if (state.hitCooldown <= 0) {
       state.hitCooldown = 0.9;
+      playSfx("collision");
       player.speed = Math.max(PLAYER_LIMITS.minSpeed, player.speed - 55);
       player.energy = Math.max(0, player.energy - 8);
       state.draftCombo = 1;
@@ -2073,6 +2155,7 @@ function drawRaceTimerHUD(ctx) {
 function showLevelCompleteScreen(badgeText, titleText, isLose) {
   state.paused = true;
   state.keys.clear();
+  playSfx(isLose ? "lose" : "win");
 
   const score = Math.floor(state.score);
   const draftTime = state.totalDraftTime;
@@ -2259,6 +2342,7 @@ function updateBlockers(dt) {
     if (state.hitCooldown <= 0 && checkBlockerCollision(player, b)) {
       state.hitCooldown = 1.1;
       state.level2.blockerHits += 1;
+      playSfx("collision");
       player.speed = Math.max(PLAYER_LIMITS.minSpeed, player.speed - 75);
       player.energy = Math.max(0, player.energy - 12);
       state.draftCombo = 1;
@@ -2591,7 +2675,29 @@ function getStaminaState(ratio, isDrafting) {
 }
 
 /**
- * Draw the stamina / energy bar with percentage, high/med/low visual states,
+ * Draw subtle horizontal high-speed motion lines when riding fast.
+ */
+function drawSpeedLines(ctx) {
+  const intensity = Math.min(1, (player.speed - 260) / 100);
+  const t = state.elapsedTime * 18;
+  ctx.save();
+  ctx.strokeStyle = `rgba(255, 255, 255, ${(0.18 * intensity).toFixed(2)})`;
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = "round";
+
+  for (let i = 0; i < 6; i++) {
+    const y = WORLD.roadTopY + 36 + i * 44;
+    const x = WORLD.width - (((t * (110 + i * 28) + i * 210) % (WORLD.width + 200)));
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - (55 + intensity * 45), y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draw the energy / stamina bar with percentage, high/med/low visual states,
  * low-energy pulse warning, and active DRAFTING badge.
  */
 function drawEnergyHUD(ctx) {
