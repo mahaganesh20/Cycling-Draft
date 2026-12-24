@@ -345,6 +345,9 @@ const state = {
   particles: [],
   particleTimer: 0,
   draftNotice: { text: "", color: "#38bdf8", timer: 0, duration: 1.2 },
+  level: 1,
+  paused: false,
+  totalDraftTime: 0,
   level1: {
     draftEntries: 0,
     draftEntriesGoal: 3,
@@ -410,6 +413,15 @@ function bindEvents() {
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
   window.addEventListener("blur", handleWindowBlur);
+
+  const continueBtn = document.getElementById("continueBtn");
+  const restartBtn = document.getElementById("restartBtn");
+  if (continueBtn) {
+    continueBtn.addEventListener("click", startLevel2);
+  }
+  if (restartBtn) {
+    restartBtn.addEventListener("click", restartLevel);
+  }
 }
 
 /**
@@ -501,6 +513,10 @@ function gameLoop(timestamp) {
  * @param {number} dt - Clamped frame delta time in seconds.
  */
 function update(dt) {
+  if (state.paused) {
+    return;
+  }
+
   state.elapsedTime += dt;
 
   for (const cloud of SCENERY.clouds) {
@@ -605,6 +621,7 @@ function updatePlayer(dt) {
 
   if (player.isDrafting) {
     state.draftTime += dt;
+    state.totalDraftTime += dt;
     state.level1.bestDraftHold = Math.max(state.level1.bestDraftHold, state.draftTime);
     state.draftCombo = Math.min(
       state.maxDraftCombo,
@@ -1730,14 +1747,126 @@ function updateLevel1Objectives() {
   }
 
   if (
+    state.level === 1 &&
     !o.allComplete &&
     o.completed.entries &&
     o.completed.hold &&
     o.completed.energy
   ) {
     o.allComplete = true;
-    showNotice("LEVEL 1 COMPLETE! AWESOME DRAFTING!", "#4ade80");
+    showLevelCompleteScreen();
   }
+}
+
+/**
+ * Display the Level 1 completion modal with final stats and performance rating.
+ */
+function showLevelCompleteScreen() {
+  state.paused = true;
+  state.keys.clear();
+
+  const score = Math.floor(state.score);
+  const draftTime = state.totalDraftTime;
+  const energySaved = Math.floor(state.level1.energySaved);
+
+  let stars = "★☆☆";
+  let rating = "BRONZE RATING";
+  if (score >= 450 && draftTime >= 10) {
+    stars = "★★★";
+    rating = "GOLD RATING";
+  } else if (score >= 250 || draftTime >= 6) {
+    stars = "★★☆";
+    rating = "SILVER RATING";
+  }
+
+  const overlay = document.getElementById("levelCompleteOverlay");
+  const statScore = document.getElementById("statScore");
+  const statDraftTime = document.getElementById("statDraftTime");
+  const statEnergySaved = document.getElementById("statEnergySaved");
+  const ratingStars = document.getElementById("ratingStars");
+  const ratingLabel = document.getElementById("ratingLabel");
+
+  if (statScore) statScore.textContent = String(score);
+  if (statDraftTime) statDraftTime.textContent = `${draftTime.toFixed(1)}s`;
+  if (statEnergySaved) statEnergySaved.textContent = String(energySaved);
+  if (ratingStars) ratingStars.textContent = stars;
+  if (ratingLabel) ratingLabel.textContent = rating;
+  if (overlay) overlay.classList.remove("hidden");
+}
+
+/**
+ * Hide the completion overlay.
+ */
+function hideLevelCompleteScreen() {
+  const overlay = document.getElementById("levelCompleteOverlay");
+  if (overlay) overlay.classList.add("hidden");
+}
+
+/**
+ * Reset player, score, drafting stats, and AI pack for the current level.
+ */
+function resetRunState() {
+  state.paused = false;
+  state.keys.clear();
+  state.score = 0;
+  state.draftTime = 0;
+  state.totalDraftTime = 0;
+  state.draftCombo = 1;
+  state.particles = [];
+  state.particleTimer = 0;
+  state.draftNotice.timer = 0;
+
+  player.x = 340;
+  player.y = getLaneY(1);
+  player.vx = 0;
+  player.vy = 0;
+  player.speed = PLAYER_LIMITS.cruiseSpeed;
+  player.energy = player.maxEnergy;
+  player.isDrafting = false;
+  player.draftTarget = null;
+
+  state.level1 = {
+    draftEntries: 0,
+    draftEntriesGoal: 3,
+    bestDraftHold: 0,
+    draftHoldGoal: 4.0,
+    energySaved: 0,
+    energySavedGoal: 30,
+    completed: { entries: false, hold: false, energy: false },
+    allComplete: false,
+  };
+
+  aiCyclists = createAICyclists();
+}
+
+/**
+ * Restart Level 1 cleanly from the completion screen.
+ */
+function restartLevel() {
+  hideLevelCompleteScreen();
+  state.level = 1;
+  CONFIG.subtitle = "Level 1 • Drafting Training";
+  resetRunState();
+}
+
+/**
+ * Transition to Level 2 with more dynamic AI pack movement.
+ */
+function startLevel2() {
+  hideLevelCompleteScreen();
+  state.level = 2;
+  CONFIG.subtitle = "Level 2 • Pack Racing";
+  resetRunState();
+
+  // Give Level 2 AI cyclists dynamic speeds and subtle lane sway
+  aiCyclists.forEach((rival, idx) => {
+    rival.baseSpeed = 222 + idx * 4;
+    rival.speedVariance = 16;
+    rival.swayAmp = 6;
+    rival.swayFreq = 1.2 + idx * 0.2;
+  });
+
+  showNotice("LEVEL 2 START — PACK RACING!", "#fde047");
 }
 
 /**

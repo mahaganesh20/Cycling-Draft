@@ -9,6 +9,35 @@
 <body>
   <main class="app">
     <canvas id="gameCanvas" aria-label="G0216: Cycling Draft game canvas"></canvas>
+
+    <div id="levelCompleteOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="completeTitle">
+      <div class="modal-card">
+        <div class="modal-badge">LEVEL 1 COMPLETE</div>
+        <h2 id="completeTitle" class="modal-title">Drafting Mastered!</h2>
+        <div id="ratingStars" class="rating-stars">★★★</div>
+        <div id="ratingLabel" class="rating-label">GOLD RATING</div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">SCORE</span>
+            <span id="statScore" class="stat-value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">DRAFT TIME</span>
+            <span id="statDraftTime" class="stat-value">0.0s</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">ENERGY SAVED</span>
+            <span id="statEnergySaved" class="stat-value">0</span>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="continueBtn" class="btn btn-primary" type="button">Continue to Level 2</button>
+          <button id="restartBtn" class="btn btn-secondary" type="button">Restart Level</button>
+        </div>
+      </div>
+    </div>
   </main>
   <script src="game.js"></script>
 </body>
