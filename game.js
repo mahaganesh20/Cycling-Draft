@@ -96,9 +96,13 @@ const PLAYER_LIMITS = {
   maxX: 1170,
   minY: WORLD.roadTopY + 38,
   maxY: WORLD.roadBottomY - 18,
-  minSpeed: 130,
+  minSpeed: 110,
   cruiseSpeed: 220,
   maxSpeed: 340,
+  speedAccel: 145, // px/s^2 when accelerating (Right/D)
+  speedBrake: 210, // px/s^2 when braking (Left/A)
+  speedDrag: 68,   // gradual coasting return toward cruise speed
+  speedToKmh: 0.16, // arcade readout scale (220 -> ~35 km/h, 340 -> ~54 km/h)
   accelX: 540,
   accelY: 780,
   maxVx: 240,
@@ -357,6 +361,7 @@ const state = {
   dpr: 1,
   view: { scale: 1, offsetX: 0, offsetY: 0 },
   keys: new Set(),
+  roadScroll: 0,
   lastTimestamp: 0,
   elapsedTime: 0,
   isRunning: false,
@@ -585,14 +590,31 @@ function updatePlayer(dt) {
     player.vy = 0;
   }
 
-  // Derive current forward speed from cruise speed + horizontal input boost/brake
-  const targetSpeed =
-    inputX > 0
-      ? PLAYER_LIMITS.maxSpeed
-      : inputX < 0
-      ? PLAYER_LIMITS.minSpeed
-      : PLAYER_LIMITS.cruiseSpeed;
-  player.speed += (targetSpeed - player.speed) * Math.min(1, 5 * dt);
+  // Realistic arcade-style cycling speed system:
+  // accelerate, brake/decelerate, or gradually coast toward cruise speed
+  if (inputX > 0) {
+    player.speed += PLAYER_LIMITS.speedAccel * dt;
+  } else if (inputX < 0) {
+    player.speed -= PLAYER_LIMITS.speedBrake * dt;
+  } else if (player.speed > PLAYER_LIMITS.cruiseSpeed) {
+    player.speed = Math.max(
+      PLAYER_LIMITS.cruiseSpeed,
+      player.speed - PLAYER_LIMITS.speedDrag * dt
+    );
+  } else if (player.speed < PLAYER_LIMITS.cruiseSpeed) {
+    player.speed = Math.min(
+      PLAYER_LIMITS.cruiseSpeed,
+      player.speed + PLAYER_LIMITS.speedDrag * dt
+    );
+  }
+
+  player.speed = Math.max(
+    PLAYER_LIMITS.minSpeed,
+    Math.min(PLAYER_LIMITS.maxSpeed, player.speed)
+  );
+
+  // Scroll the road markings and curbs smoothly at the player's current speed
+  state.roadScroll = (state.roadScroll + player.speed * dt) % 10000;
 
   // Sync wheel rotation and pedaling cadence to current speed
   const speedRatio = player.speed / PLAYER_LIMITS.cruiseSpeed;
@@ -674,6 +696,7 @@ function render(ctx, width, height) {
 
   drawTrees(ctx, SCENERY.foregroundTrees);
   drawTitleBadge(ctx);
+  drawSpeedHUD(ctx);
 
   ctx.restore();
 }
@@ -875,13 +898,15 @@ function drawRoad(ctx) {
   ctx.fillStyle = roadGrad;
   ctx.fillRect(0, WORLD.roadTopY, WORLD.width, roadHeight);
 
-  // Red & white racing rumble curbs along top and bottom edges
+  // Red & white racing rumble curbs along top and bottom edges (scrolling)
   const curbSegWidth = 48;
-  for (let x = 0; x < WORLD.width; x += curbSegWidth) {
-    const isRed = Math.floor(x / curbSegWidth) % 2 === 0;
+  const curbOffset = state.roadScroll % (curbSegWidth * 2);
+  for (let x = -curbOffset; x < WORLD.width + curbSegWidth; x += curbSegWidth) {
+    const segIndex = Math.floor((x + curbOffset) / curbSegWidth);
+    const isRed = segIndex % 2 === 0;
     ctx.fillStyle = isRed ? PALETTE.curbRed : PALETTE.curbWhite;
-    ctx.fillRect(x, WORLD.roadTopY - curbHeight, curbSegWidth, curbHeight);
-    ctx.fillRect(x, WORLD.roadBottomY, curbSegWidth, curbHeight);
+    ctx.fillRect(x, WORLD.roadTopY - curbHeight, curbSegWidth + 1, curbHeight);
+    ctx.fillRect(x, WORLD.roadBottomY, curbSegWidth + 1, curbHeight);
   }
 
   // Crisp outer white boundary lines
@@ -889,16 +914,18 @@ function drawRoad(ctx) {
   ctx.fillRect(0, WORLD.roadTopY + 8, WORLD.width, 6);
   ctx.fillRect(0, WORLD.roadBottomY - 14, WORLD.width, 6);
 
-  // Dashed yellow lane dividers
+  // Dashed yellow lane dividers (scrolling)
   const laneHeight = roadHeight / WORLD.laneCount;
   ctx.fillStyle = PALETTE.laneDash;
   const dashWidth = 64;
   const dashGap = 48;
+  const dashPeriod = dashWidth + dashGap;
+  const dashOffset = state.roadScroll % dashPeriod;
   const dashHeight = 7;
 
   for (let lane = 1; lane < WORLD.laneCount; lane++) {
     const y = WORLD.roadTopY + lane * laneHeight - dashHeight / 2;
-    for (let x = 16; x < WORLD.width; x += dashWidth + dashGap) {
+    for (let x = -dashOffset; x < WORLD.width + dashPeriod; x += dashPeriod) {
       drawRoundedRect(ctx, x, y, dashWidth, dashHeight, 3);
     }
   }
@@ -1357,6 +1384,76 @@ function drawTitleBadge(ctx) {
   ctx.fillStyle = "#38bdf8";
   ctx.font = '600 14px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText(CONFIG.subtitle.toUpperCase(), WORLD.width / 2, badgeY + 54);
+
+  ctx.restore();
+}
+
+/**
+ * Draw the arcade speedometer HUD in the top-left corner.
+ */
+function drawSpeedHUD(ctx) {
+  const panelX = 24;
+  const panelY = 24;
+  const panelW = 196;
+  const panelH = 74;
+
+  const kmh = Math.round(player.speed * PLAYER_LIMITS.speedToKmh);
+  const ratio =
+    (player.speed - PLAYER_LIMITS.minSpeed) /
+    (PLAYER_LIMITS.maxSpeed - PLAYER_LIMITS.minSpeed);
+  const clampedRatio = Math.max(0, Math.min(1, ratio));
+
+  ctx.save();
+
+  // Drop shadow
+  ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+  drawRoundedRect(ctx, panelX + 3, panelY + 4, panelW, panelH, 14);
+
+  // Panel background
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  traceRoundedRect(ctx, panelX, panelY, panelW, panelH, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  // Label
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = '700 11px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText("SPEED", panelX + 16, panelY + 19);
+
+  // Numeric readout
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = '800 28px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(String(kmh), panelX + 16, panelY + 42);
+
+  // Unit
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = '700 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText("KM/H", panelX + 68, panelY + 45);
+
+  // Speed gauge track
+  const barX = panelX + 16;
+  const barY = panelY + 57;
+  const barW = panelW - 32;
+  const barH = 8;
+
+  ctx.fillStyle = "#334155";
+  drawRoundedRect(ctx, barX, barY, barW, barH, 4);
+
+  // Active speed gauge fill
+  let barColor = "#38bdf8";
+  if (clampedRatio > 0.8) {
+    barColor = "#ef4444";
+  } else if (clampedRatio > 0.55) {
+    barColor = "#fde047";
+  }
+  ctx.fillStyle = barColor;
+  const fillW = Math.max(8, barW * clampedRatio);
+  drawRoundedRect(ctx, barX, barY, fillW, barH, 4);
 
   ctx.restore();
 }
