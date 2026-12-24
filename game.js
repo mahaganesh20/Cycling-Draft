@@ -868,9 +868,7 @@ function render(ctx, width, height) {
 
   drawTrees(ctx, SCENERY.foregroundTrees);
   drawTitleBadge(ctx);
-  if (state.level === 2) {
-    drawRaceTimerHUD(ctx);
-  }
+  drawRaceTimerHUD(ctx);
   drawSpeedHUD(ctx);
   drawEnergyHUD(ctx);
   drawScoreHUD(ctx);
@@ -1928,17 +1926,18 @@ function updateLevel2Challenge(dt) {
  * Draw a compact countdown race timer below the title badge during Level 2.
  */
 function drawRaceTimerHUD(ctx) {
+  const isLevel2 = state.level === 2;
   const t = state.level2.timeRemaining;
-  const urgent = t <= 10;
-  const badgeW = 144;
-  const badgeH = 38;
+  const urgent = isLevel2 && t <= 10;
+  const badgeW = 156;
+  const badgeH = 36;
   const badgeX = (WORLD.width - badgeW) / 2;
   const badgeY = 108;
 
   ctx.save();
   ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-  ctx.strokeStyle = urgent ? "#ef4444" : "#fde047";
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = urgent ? "#ef4444" : isLevel2 ? "#fde047" : "#38bdf8";
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   traceRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 10);
   ctx.fill();
@@ -1947,8 +1946,12 @@ function drawRaceTimerHUD(ctx) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = urgent ? "#fca5a5" : "#f8fafc";
-  ctx.font = '800 18px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(`TIME ${t.toFixed(1)}s`, WORLD.width / 2, badgeY + badgeH / 2 + 1);
+  ctx.font = '800 15px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(
+    isLevel2 ? `TIME ${t.toFixed(1)}s` : "TRAINING • FREE",
+    WORLD.width / 2,
+    badgeY + badgeH / 2 + 1
+  );
   ctx.restore();
 }
 
