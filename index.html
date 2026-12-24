@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>G0216: Cycling Draft</title>
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
   <main class="app">
     <canvas id="gameCanvas" aria-label="G0216: Cycling Draft game canvas"></canvas>
@@ -25,47 +27,54 @@
       </div>
     </div>
 
-    <div id="mainMenuOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
-      <div class="modal-card">
-        <div class="modal-badge">2D CYCLING RACING</div>
-        <h2 id="menuTitle" class="modal-title">G0216: Cycling Draft</h2>
-        <p class="modal-subtitle">Tuck into slipstreams, conserve stamina, and build huge drafting combos.</p>
-        <div class="modal-actions modal-actions-col">
-          <button id="playLevel1Btn" class="btn btn-primary" type="button">Play Level 1 — Training</button>
-          <button id="playLevel2Btn" class="btn btn-secondary" type="button">Play Level 2 — Pack Racing</button>
+      <div id="mainMenuOverlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+        <div class="modal-card">
+          <div class="modal-badge">2D CYCLING RACING</div>
+          <h2 id="menuTitle" class="modal-title">G0216: Cycling Draft</h2>
+          <p class="modal-subtitle">Tuck into slipstreams, conserve stamina, and build huge drafting combos.</p>
+          <div class="controls-box">
+            <div><strong>Move & Pace:</strong> Arrow Keys or WASD</div>
+            <div><strong>Drafting:</strong> Ride inside a cyan zone behind a cyclist</div>
+            <div><strong>Pause:</strong> Press P / Esc or click Pause</div>
+          </div>
+          <div class="modal-actions modal-actions-col">
+            <button id="playLevel1Btn" class="btn btn-primary" type="button">Play Level 1 — Training</button>
+            <button id="playLevel2Btn" class="btn btn-secondary" type="button">Play Level 2 — Pack Racing</button>
+          </div>
         </div>
       </div>
-    </div>
 
-    <div id="levelCompleteOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="completeTitle">
-      <div class="modal-card">
-        <div class="modal-badge">LEVEL 1 COMPLETE</div>
-        <h2 id="completeTitle" class="modal-title">Drafting Mastered!</h2>
-        <div id="ratingStars" class="rating-stars">★★★</div>
-        <div id="ratingLabel" class="rating-label">GOLD RATING</div>
+      <div id="levelCompleteOverlay" class="overlay hidden" role="dialog" aria-modal="true"
+        aria-labelledby="completeTitle">
+        <div class="modal-card">
+          <div class="modal-badge">LEVEL 1 COMPLETE</div>
+          <h2 id="completeTitle" class="modal-title">Drafting Mastered!</h2>
+          <div id="ratingStars" class="rating-stars">★★★</div>
+          <div id="ratingLabel" class="rating-label">GOLD RATING</div>
 
-        <div class="stats-grid">
-          <div class="stat-box">
-            <span class="stat-label">SCORE</span>
-            <span id="statScore" class="stat-value">0</span>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-label">SCORE</span>
+              <span id="statScore" class="stat-value">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">DRAFT TIME</span>
+              <span id="statDraftTime" class="stat-value">0.0s</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">ENERGY SAVED</span>
+              <span id="statEnergySaved" class="stat-value">0</span>
+            </div>
           </div>
-          <div class="stat-box">
-            <span class="stat-label">DRAFT TIME</span>
-            <span id="statDraftTime" class="stat-value">0.0s</span>
-          </div>
-          <div class="stat-box">
-            <span class="stat-label">ENERGY SAVED</span>
-            <span id="statEnergySaved" class="stat-value">0</span>
-          </div>
-        </div>
 
-        <div class="modal-actions">
-          <button id="continueBtn" class="btn btn-primary" type="button">Continue to Level 2</button>
-          <button id="restartBtn" class="btn btn-secondary" type="button">Restart Level</button>
+          <div class="modal-actions">
+            <button id="continueBtn" class="btn btn-primary" type="button">Continue to Level 2</button>
+            <button id="restartBtn" class="btn btn-secondary" type="button">Restart Level</button>
+          </div>
         </div>
       </div>
-    </div>
   </main>
   <script src="game.js"></script>
 </body>
+
 </html>

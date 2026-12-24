@@ -396,6 +396,7 @@ function init() {
   aiCyclists = createAICyclists();
   resizeCanvas();
   bindEvents();
+  state.paused = true;
   startGameLoop();
 }
 

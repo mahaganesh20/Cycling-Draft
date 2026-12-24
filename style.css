@@ -217,7 +217,23 @@ body {
   color: #94a3b8;
   font-size: 14px;
   line-height: 1.45;
-  margin-bottom: 20px;
+  margin-bottom: 14px;
+}
+
+.controls-box {
+  background: #1e293b;
+  border: 2px solid #334155;
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #e2e8f0;
+}
+
+.controls-box strong {
+  color: #38bdf8;
 }
 
 .modal-actions-col {
