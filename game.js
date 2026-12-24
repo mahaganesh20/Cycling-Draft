@@ -1665,14 +1665,33 @@ function drawDraftAirflow(ctx, cyclist) {
 }
 
 /**
- * Draw the energy / stamina bar and active DRAFTING status badge.
+ * Return the visual stamina state metadata for high, medium, and low energy.
+ */
+function getStaminaState(ratio, isDrafting) {
+  if (isDrafting) {
+    return { label: "DRAFT", color: "#38bdf8", border: "#38bdf8", pulse: false };
+  }
+  if (ratio >= 0.6) {
+    return { label: "HIGH", color: "#22c55e", border: "#22c55e", pulse: false };
+  }
+  if (ratio >= 0.25) {
+    return { label: "MED", color: "#f59e0b", border: "#f59e0b", pulse: false };
+  }
+  return { label: "LOW", color: "#ef4444", border: "#ef4444", pulse: true };
+}
+
+/**
+ * Draw the stamina / energy bar with percentage, high/med/low visual states,
+ * low-energy pulse warning, and active DRAFTING badge.
  */
 function drawEnergyHUD(ctx) {
   const panelX = 24;
   const panelY = 110;
-  const panelW = 196;
-  const panelH = 54;
+  const panelW = 216;
+  const panelH = 60;
   const ratio = Math.max(0, Math.min(1, player.energy / player.maxEnergy));
+  const stamina = getStaminaState(ratio, player.isDrafting);
+  const lowPulse = stamina.pulse ? 0.6 + Math.sin(state.elapsedTime * 10) * 0.4 : 1;
 
   ctx.save();
 
@@ -1681,51 +1700,63 @@ function drawEnergyHUD(ctx) {
   drawRoundedRect(ctx, panelX + 3, panelY + 4, panelW, panelH, 12);
 
   // Panel background
-  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-  ctx.strokeStyle = player.isDrafting ? "#38bdf8" : "#475569";
-  ctx.lineWidth = player.isDrafting ? 3 : 2.5;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.strokeStyle = stamina.pulse
+    ? `rgba(239, 68, 68, ${lowPulse.toFixed(2)})`
+    : stamina.border;
+  ctx.lineWidth = stamina.pulse || player.isDrafting ? 3 : 2.5;
   ctx.beginPath();
   traceRoundedRect(ctx, panelX, panelY, panelW, panelH, 12);
   ctx.fill();
   ctx.stroke();
 
-  // Label & percentage
-  ctx.textAlign = "left";
+  // Label, state tag, and percentage
   ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
   ctx.fillStyle = "#94a3b8";
   ctx.font = '700 11px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText("ENERGY", panelX + 16, panelY + 18);
+  ctx.fillText("STAMINA", panelX + 16, panelY + 19);
+
+  // Small state pill (HIGH / MED / LOW / DRAFT)
+  ctx.fillStyle = stamina.color;
+  ctx.font = '800 10px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(`• ${stamina.label}`, panelX + 72, panelY + 19);
 
   ctx.textAlign = "right";
-  ctx.fillStyle = player.isDrafting ? "#7dd3fc" : "#f8fafc";
-  ctx.fillText(`${Math.round(player.energy)}%`, panelX + panelW - 16, panelY + 18);
+  ctx.fillStyle = stamina.pulse ? "#fca5a5" : "#f8fafc";
+  ctx.font = '800 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(`${Math.round(player.energy)}%`, panelX + panelW - 16, panelY + 19);
 
   // Energy bar track
   const barX = panelX + 16;
-  const barY = panelY + 32;
+  const barY = panelY + 34;
   const barW = panelW - 32;
-  const barH = 10;
+  const barH = 12;
 
   ctx.fillStyle = "#334155";
-  drawRoundedRect(ctx, barX, barY, barW, barH, 5);
+  drawRoundedRect(ctx, barX, barY, barW, barH, 6);
 
-  // Fill color based on remaining energy / drafting state
-  let fillColor = "#22c55e";
-  if (player.isDrafting) {
-    fillColor = "#38bdf8";
-  } else if (ratio < 0.25) {
-    fillColor = "#ef4444";
-  } else if (ratio < 0.5) {
-    fillColor = "#fde047";
+  // Active stamina fill
+  ctx.save();
+  if (stamina.pulse) {
+    ctx.globalAlpha = lowPulse;
   }
+  ctx.fillStyle = stamina.color;
+  const fillW = Math.max(ratio > 0 ? 8 : 0, barW * ratio);
+  if (fillW > 0) {
+    drawRoundedRect(ctx, barX, barY, fillW, barH, 6);
+  }
+  ctx.restore();
 
-  ctx.fillStyle = fillColor;
-  drawRoundedRect(ctx, barX, barY, Math.max(8, barW * ratio), barH, 5);
+  // Subtle threshold ticks at 25% and 60%
+  ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+  ctx.fillRect(barX + barW * 0.25, barY, 2, barH);
+  ctx.fillRect(barX + barW * 0.6, barY, 2, barH);
 
   // Floating DRAFTING indicator badge when active
   if (player.isDrafting) {
     const badgeX = panelX + panelW + 12;
-    const badgeY = panelY + 6;
+    const badgeY = panelY + 9;
     const badgeW = 148;
     const badgeH = 42;
 
