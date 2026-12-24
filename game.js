@@ -344,6 +344,8 @@ const state = {
   maxDraftCombo: 5,
   particles: [],
   particleTimer: 0,
+  blockers: [],
+  hitCooldown: 0,
   draftNotice: { text: "", color: "#38bdf8", timer: 0, duration: 1.2 },
   level: 1,
   paused: false,
@@ -640,6 +642,14 @@ function updatePlayer(dt) {
     state.particleTimer = 0;
   }
 
+  // Update moving blockers and collision checks in Level 2
+  if (state.hitCooldown > 0) {
+    state.hitCooldown = Math.max(0, state.hitCooldown - dt);
+  }
+  if (state.level === 2) {
+    updateBlockers(dt);
+  }
+
   updateLevel1Objectives();
   updateParticles(dt);
 
@@ -789,10 +799,22 @@ function render(ctx, width, height) {
   // Dynamic aerodynamic drafting zones behind every AI cyclist
   drawAllDraftZones(ctx, aiCyclists, player.draftTarget);
 
+  // Moving road blockers in Level 2
+  if (state.level === 2) {
+    drawBlockers(ctx, state.blockers);
+  }
+
   // Depth-sort player and AI cyclists by Y so lower riders overlap higher ones
   const allCyclists = [player, ...aiCyclists].sort((a, b) => a.y - b.y);
   for (const cyclist of allCyclists) {
-    drawCyclist(ctx, cyclist);
+    if (cyclist.id === "player" && state.hitCooldown > 0 && Math.floor(state.hitCooldown * 14) % 2 === 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+      drawCyclist(ctx, cyclist);
+      ctx.restore();
+    } else {
+      drawCyclist(ctx, cyclist);
+    }
   }
 
   // Animated aerodynamic airflow streaks & energy-saving particles
@@ -1822,6 +1844,8 @@ function resetRunState() {
   state.draftCombo = 1;
   state.particles = [];
   state.particleTimer = 0;
+  state.blockers = [];
+  state.hitCooldown = 0;
   state.draftNotice.timer = 0;
 
   player.x = 340;
@@ -1876,7 +1900,131 @@ function startLevel2() {
     rival.draftZone = { length: 145, halfWidth: 26 };
   });
 
-  showNotice("LEVEL 2 START — PACK RACING!", "#fde047");
+  state.blockers = createLevel2Blockers();
+  showNotice("LEVEL 2 START — WATCH FOR BLOCKERS!", "#fde047");
+}
+
+/**
+ * Create fair, clearly telegraphed moving road blockers for Level 2.
+ */
+function createLevel2Blockers() {
+  return [
+    {
+      x: 560,
+      y: getLaneY(0),
+      minY: WORLD.roadTopY + 34,
+      maxY: WORLD.roadBottomY - 26,
+      dir: 1,
+      speed: 78,
+      width: 30,
+      height: 44,
+    },
+    {
+      x: 920,
+      y: getLaneY(2),
+      minY: WORLD.roadTopY + 34,
+      maxY: WORLD.roadBottomY - 26,
+      dir: -1,
+      speed: 92,
+      width: 30,
+      height: 44,
+    },
+  ];
+}
+
+/**
+ * Move Level 2 blockers smoothly along their designated vertical road tracks
+ * and check for player collisions.
+ */
+function updateBlockers(dt) {
+  for (const b of state.blockers) {
+    b.y += b.dir * b.speed * dt;
+    if (b.y >= b.maxY) {
+      b.y = b.maxY;
+      b.dir = -1;
+    } else if (b.y <= b.minY) {
+      b.y = b.minY;
+      b.dir = 1;
+    }
+
+    if (state.hitCooldown <= 0 && checkBlockerCollision(player, b)) {
+      state.hitCooldown = 1.1;
+      player.speed = Math.max(PLAYER_LIMITS.minSpeed, player.speed - 75);
+      player.energy = Math.max(0, player.energy - 12);
+      state.draftCombo = 1;
+      state.draftTime = 0;
+      showNotice("BLOCKER HIT! -12 STAMINA", "#ef4444");
+    }
+  }
+}
+
+/**
+ * Check axis-aligned overlap between the player's road footprint and a blocker.
+ */
+function checkBlockerCollision(cyclist, blocker) {
+  const box = getCyclistBounds(cyclist);
+  const bLeft = blocker.x - blocker.width / 2;
+  const bRight = blocker.x + blocker.width / 2;
+  const bTop = blocker.y - blocker.height / 2;
+  const bBottom = blocker.y + blocker.height / 2;
+
+  return (
+    box.left < bRight &&
+    box.right > bLeft &&
+    box.top < bBottom &&
+    box.bottom > bTop
+  );
+}
+
+/**
+ * Draw Level 2 moving blockers along with dashed warning travel tracks.
+ */
+function drawBlockers(ctx, blockers) {
+  for (const b of blockers) {
+    ctx.save();
+
+    // Dashed vertical travel path indicator so players can anticipate movement
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.35)";
+    ctx.lineWidth = 4;
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.minY - 8);
+    ctx.lineTo(b.x, b.maxY + 8);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(15, 23, 42, 0.3)";
+    ctx.beginPath();
+    ctx.ellipse(b.x, b.y + b.height / 2 + 2, 20, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Striped orange/white barricade body
+    const left = b.x - b.width / 2;
+    const top = b.y - b.height / 2;
+    ctx.fillStyle = "#f97316";
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    traceRoundedRect(ctx, left, top, b.width, b.height, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Reflective white stripes
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(left + 3, top + 9, b.width - 6, 7);
+    ctx.fillRect(left + 3, top + 26, b.width - 6, 7);
+
+    // Flashing amber warning beacon on top
+    const flash = Math.sin(state.elapsedTime * 14) > 0;
+    ctx.fillStyle = flash ? "#fde047" : "#d97706";
+    ctx.beginPath();
+    ctx.arc(b.x, top - 3, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
 }
 
 /**
