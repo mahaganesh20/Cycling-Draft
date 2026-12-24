@@ -360,6 +360,16 @@ const state = {
     completed: { entries: false, hold: false, energy: false },
     allComplete: false,
   },
+  level2: {
+    timeRemaining: 45.0,
+    timeLimit: 45.0,
+    scoreGoal: 400,
+    draftHoldGoal: 3.0,
+    blockerHits: 0,
+    maxBlockerHits: 3,
+    completed: { score: false, hold: false },
+    finished: false,
+  },
   lastTimestamp: 0,
   elapsedTime: 0,
   isRunning: false,
@@ -651,6 +661,9 @@ function updatePlayer(dt) {
   }
 
   updateLevel1Objectives();
+  if (state.level === 2) {
+    updateLevel2Challenge(dt);
+  }
   updateParticles(dt);
 
   if (state.draftNotice.timer > 0) {
@@ -851,6 +864,9 @@ function render(ctx, width, height) {
 
   drawTrees(ctx, SCENERY.foregroundTrees);
   drawTitleBadge(ctx);
+  if (state.level === 2) {
+    drawRaceTimerHUD(ctx);
+  }
   drawSpeedHUD(ctx);
   drawEnergyHUD(ctx);
   drawScoreHUD(ctx);
@@ -1815,9 +1831,69 @@ function updateLevel1Objectives() {
 }
 
 /**
- * Display the Level 1 completion modal with final stats and performance rating.
+ * Update the Level 2 race timer and challenge objectives.
  */
-function showLevelCompleteScreen() {
+function updateLevel2Challenge(dt) {
+  const l2 = state.level2;
+  if (l2.finished) {
+    return;
+  }
+
+  l2.timeRemaining = Math.max(0, l2.timeRemaining - dt);
+
+  if (!l2.completed.score && state.score >= l2.scoreGoal) {
+    l2.completed.score = true;
+    showNotice("CHALLENGE DONE: 400 SCORE!", "#22c55e");
+  }
+  if (!l2.completed.hold && state.level1.bestDraftHold >= l2.draftHoldGoal) {
+    l2.completed.hold = true;
+    showNotice("CHALLENGE DONE: 3s DRAFT HOLD!", "#22c55e");
+  }
+
+  if (l2.completed.score && l2.completed.hold) {
+    l2.finished = true;
+    showLevelCompleteScreen("LEVEL 2 COMPLETE", "Pack Racing Mastered!");
+  } else if (l2.blockerHits >= l2.maxBlockerHits) {
+    l2.finished = true;
+    showLevelCompleteScreen("RACE OVER", "Too Many Blocker Hits!");
+  } else if (l2.timeRemaining <= 0) {
+    l2.finished = true;
+    showLevelCompleteScreen("TIME UP", "Try Drafting Earlier!");
+  }
+}
+
+/**
+ * Draw a compact countdown race timer below the title badge during Level 2.
+ */
+function drawRaceTimerHUD(ctx) {
+  const t = state.level2.timeRemaining;
+  const urgent = t <= 10;
+  const badgeW = 144;
+  const badgeH = 38;
+  const badgeX = (WORLD.width - badgeW) / 2;
+  const badgeY = 108;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.strokeStyle = urgent ? "#ef4444" : "#fde047";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  traceRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = urgent ? "#fca5a5" : "#f8fafc";
+  ctx.font = '800 18px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(`TIME ${t.toFixed(1)}s`, WORLD.width / 2, badgeY + badgeH / 2 + 1);
+  ctx.restore();
+}
+
+/**
+ * Display the level completion modal with final stats and performance rating.
+ */
+function showLevelCompleteScreen(badgeText, titleText) {
   state.paused = true;
   state.keys.clear();
 
@@ -1836,12 +1912,16 @@ function showLevelCompleteScreen() {
   }
 
   const overlay = document.getElementById("levelCompleteOverlay");
+  const badgeEl = overlay ? overlay.querySelector(".modal-badge") : null;
+  const titleEl = document.getElementById("completeTitle");
   const statScore = document.getElementById("statScore");
   const statDraftTime = document.getElementById("statDraftTime");
   const statEnergySaved = document.getElementById("statEnergySaved");
   const ratingStars = document.getElementById("ratingStars");
   const ratingLabel = document.getElementById("ratingLabel");
 
+  if (badgeEl) badgeEl.textContent = badgeText || "LEVEL 1 COMPLETE";
+  if (titleEl) titleEl.textContent = titleText || "Drafting Mastered!";
   if (statScore) statScore.textContent = String(score);
   if (statDraftTime) statDraftTime.textContent = `${draftTime.toFixed(1)}s`;
   if (statEnergySaved) statEnergySaved.textContent = String(energySaved);
@@ -1892,6 +1972,17 @@ function resetRunState() {
     energySavedGoal: 30,
     completed: { entries: false, hold: false, energy: false },
     allComplete: false,
+  };
+
+  state.level2 = {
+    timeRemaining: 45.0,
+    timeLimit: 45.0,
+    scoreGoal: 400,
+    draftHoldGoal: 3.0,
+    blockerHits: 0,
+    maxBlockerHits: 3,
+    completed: { score: false, hold: false },
+    finished: false,
   };
 
   aiCyclists = createAICyclists();
@@ -1977,11 +2068,15 @@ function updateBlockers(dt) {
 
     if (state.hitCooldown <= 0 && checkBlockerCollision(player, b)) {
       state.hitCooldown = 1.1;
+      state.level2.blockerHits += 1;
       player.speed = Math.max(PLAYER_LIMITS.minSpeed, player.speed - 75);
       player.energy = Math.max(0, player.energy - 12);
       state.draftCombo = 1;
       state.draftTime = 0;
-      showNotice("BLOCKER HIT! -12 STAMINA", "#ef4444");
+      showNotice(
+        `BLOCKER HIT! (${state.level2.blockerHits}/${state.level2.maxBlockerHits})`,
+        "#ef4444"
+      );
     }
   }
 }
@@ -2150,31 +2245,54 @@ function showNotice(text, color) {
  */
 function drawObjectivesHUD(ctx) {
   const o = state.level1;
+  const l2 = state.level2;
+  const isLevel2 = state.level === 2;
   const panelW = 248;
   const panelH = 112;
   const panelX = WORLD.width - panelW - 24;
   const panelY = 110;
 
-  const items = [
-    {
-      label: "Enter draft zones",
-      done: o.completed.entries,
-      text: `${Math.min(o.draftEntries, o.draftEntriesGoal)}/${o.draftEntriesGoal}`,
-      progress: Math.min(1, o.draftEntries / o.draftEntriesGoal),
-    },
-    {
-      label: "Hold a draft",
-      done: o.completed.hold,
-      text: `${Math.min(o.bestDraftHold, o.draftHoldGoal).toFixed(1)}/${o.draftHoldGoal.toFixed(1)}s`,
-      progress: Math.min(1, o.bestDraftHold / o.draftHoldGoal),
-    },
-    {
-      label: "Conserve energy",
-      done: o.completed.energy,
-      text: `${Math.min(Math.floor(o.energySaved), o.energySavedGoal)}/${o.energySavedGoal}`,
-      progress: Math.min(1, o.energySaved / o.energySavedGoal),
-    },
-  ];
+  const items = isLevel2
+    ? [
+        {
+          label: "Reach draft score",
+          done: l2.completed.score,
+          text: `${Math.min(Math.floor(state.score), l2.scoreGoal)}/${l2.scoreGoal}`,
+          progress: Math.min(1, state.score / l2.scoreGoal),
+        },
+        {
+          label: "Hold a draft",
+          done: l2.completed.hold,
+          text: `${Math.min(o.bestDraftHold, l2.draftHoldGoal).toFixed(1)}/${l2.draftHoldGoal.toFixed(1)}s`,
+          progress: Math.min(1, o.bestDraftHold / l2.draftHoldGoal),
+        },
+        {
+          label: "Blocker hits",
+          done: false,
+          text: `${l2.blockerHits}/${l2.maxBlockerHits}`,
+          progress: Math.min(1, l2.blockerHits / l2.maxBlockerHits),
+        },
+      ]
+    : [
+        {
+          label: "Enter draft zones",
+          done: o.completed.entries,
+          text: `${Math.min(o.draftEntries, o.draftEntriesGoal)}/${o.draftEntriesGoal}`,
+          progress: Math.min(1, o.draftEntries / o.draftEntriesGoal),
+        },
+        {
+          label: "Hold a draft",
+          done: o.completed.hold,
+          text: `${Math.min(o.bestDraftHold, o.draftHoldGoal).toFixed(1)}/${o.draftHoldGoal.toFixed(1)}s`,
+          progress: Math.min(1, o.bestDraftHold / o.draftHoldGoal),
+        },
+        {
+          label: "Conserve energy",
+          done: o.completed.energy,
+          text: `${Math.min(Math.floor(o.energySaved), o.energySavedGoal)}/${o.energySavedGoal}`,
+          progress: Math.min(1, o.energySaved / o.energySavedGoal),
+        },
+      ];
 
   ctx.save();
 
@@ -2184,8 +2302,8 @@ function drawObjectivesHUD(ctx) {
 
   // Panel background
   ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-  ctx.strokeStyle = o.allComplete ? "#22c55e" : "#475569";
-  ctx.lineWidth = o.allComplete ? 3 : 2.5;
+  ctx.strokeStyle = o.allComplete && !isLevel2 ? "#22c55e" : isLevel2 ? "#fde047" : "#475569";
+  ctx.lineWidth = o.allComplete || isLevel2 ? 3 : 2.5;
   ctx.beginPath();
   traceRoundedRect(ctx, panelX, panelY, panelW, panelH, 12);
   ctx.fill();
@@ -2194,10 +2312,14 @@ function drawObjectivesHUD(ctx) {
   // Header
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  ctx.fillStyle = o.allComplete ? "#4ade80" : "#38bdf8";
+  ctx.fillStyle = o.allComplete && !isLevel2 ? "#4ade80" : isLevel2 ? "#fde047" : "#38bdf8";
   ctx.font = '800 11px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText(
-    o.allComplete ? "LEVEL 1 OBJECTIVES • DONE!" : "LEVEL 1 OBJECTIVES",
+    isLevel2
+      ? "LEVEL 2 CHALLENGES"
+      : o.allComplete
+      ? "LEVEL 1 OBJECTIVES • DONE!"
+      : "LEVEL 1 OBJECTIVES",
     panelX + 14,
     panelY + 18
   );
