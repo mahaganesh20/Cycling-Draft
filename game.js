@@ -92,13 +92,19 @@ const SCENERY = {
 };
 
 const player = {
-  x: 420,
-  y: WORLD.roadTopY + (WORLD.roadBottomY - WORLD.roadTopY) * 0.52,
-  scale: 1.15,
+  id: "player",
+  name: "Player",
+  x: 340,
+  y: getLaneY(1),
+  lane: 1,
+  scale: 1.12,
+  speed: 220, // logical px/sec reference speed
   wheelAngle: 0,
   pedalAngle: 0,
-  wheelSpeed: 7.5, // radians/sec
-  pedalSpeed: 6.2, // radians/sec
+  wheelSpeed: 7.5,
+  pedalSpeed: 6.2,
+  hitbox: { width: 92, height: 28 }, // logical collision footprint on the road
+  draftZone: { length: 170, halfWidth: 34 }, // slipstream detection zone behind a rider
   colors: {
     frame: "#f97316",
     frameDark: "#c2410c",
@@ -117,6 +123,214 @@ const player = {
     outline: "#0f172a",
   },
 };
+
+const AI_RIVAL_PRESETS = [
+  {
+    id: "ai-1",
+    name: "Volt",
+    lane: 0,
+    x: 680,
+    baseSpeed: 215,
+    speedVariance: 14,
+    swayAmp: 6,
+    swayFreq: 1.2,
+    phase: 0.4,
+    colors: {
+      frame: "#14b8a6",
+      frameDark: "#0f766e",
+      tire: "#0f172a",
+      rim: "#e2e8f0",
+      spoke: "#cbd5e1",
+      metal: "#94a3b8",
+      jersey: "#0ea5e9",
+      jerseyStripe: "#ffffff",
+      shorts: "#0f172a",
+      skin: "#f1c27d",
+      skinDark: "#e0ac69",
+      helmet: "#fde047",
+      helmetStripe: "#0f172a",
+      shoe: "#f8fafc",
+      outline: "#0f172a",
+    },
+  },
+  {
+    id: "ai-2",
+    name: "Apex",
+    lane: 1,
+    x: 840,
+    baseSpeed: 222,
+    speedVariance: 18,
+    swayAmp: 5,
+    swayFreq: 1.5,
+    phase: 1.8,
+    colors: {
+      frame: "#ec4899",
+      frameDark: "#be185d",
+      tire: "#0f172a",
+      rim: "#f1f5f9",
+      spoke: "#cbd5e1",
+      metal: "#94a3b8",
+      jersey: "#8b5cf6",
+      jerseyStripe: "#22d3ee",
+      shorts: "#1e1b4b",
+      skin: "#d19c72",
+      skinDark: "#b88258",
+      helmet: "#f8fafc",
+      helmetStripe: "#ec4899",
+      shoe: "#fde047",
+      outline: "#0f172a",
+    },
+  },
+  {
+    id: "ai-3",
+    name: "Emerald",
+    lane: 2,
+    x: 610,
+    baseSpeed: 210,
+    speedVariance: 12,
+    swayAmp: 7,
+    swayFreq: 1.0,
+    phase: 3.1,
+    colors: {
+      frame: "#eab308",
+      frameDark: "#a16207",
+      tire: "#0f172a",
+      rim: "#e2e8f0",
+      spoke: "#cbd5e1",
+      metal: "#94a3b8",
+      jersey: "#10b981",
+      jerseyStripe: "#fde047",
+      shorts: "#064e3b",
+      skin: "#8d5524",
+      skinDark: "#70421b",
+      helmet: "#ef4444",
+      helmetStripe: "#ffffff",
+      shoe: "#38bdf8",
+      outline: "#0f172a",
+    },
+  },
+  {
+    id: "ai-4",
+    name: "Blaze",
+    lane: 2,
+    x: 1020,
+    baseSpeed: 226,
+    speedVariance: 16,
+    swayAmp: 4,
+    swayFreq: 1.7,
+    phase: 4.5,
+    colors: {
+      frame: "#f8fafc",
+      frameDark: "#cbd5e1",
+      tire: "#0f172a",
+      rim: "#fef08a",
+      spoke: "#cbd5e1",
+      metal: "#94a3b8",
+      jersey: "#f59e0b",
+      jerseyStripe: "#0f172a",
+      shorts: "#1e293b",
+      skin: "#ffdbac",
+      skinDark: "#f1c27d",
+      helmet: "#10b981",
+      helmetStripe: "#fef08a",
+      shoe: "#f8fafc",
+      outline: "#0f172a",
+    },
+  },
+];
+
+let aiCyclists = [];
+
+/**
+ * Compute the road Y baseline for a given lane index (0 = top, 2 = bottom).
+ */
+function getLaneY(laneIndex) {
+  const roadHeight = WORLD.roadBottomY - WORLD.roadTopY;
+  const laneHeight = roadHeight / WORLD.laneCount;
+  return WORLD.roadTopY + laneHeight * (laneIndex + 0.5) + 22;
+}
+
+/**
+ * Create the array of independent AI cyclists positioned in front of the player.
+ */
+function createAICyclists() {
+  return AI_RIVAL_PRESETS.map((preset) => ({
+    id: preset.id,
+    name: preset.name,
+    lane: preset.lane,
+    baseY: getLaneY(preset.lane),
+    x: preset.x,
+    y: getLaneY(preset.lane),
+    scale: 1.08,
+    baseSpeed: preset.baseSpeed,
+    speed: preset.baseSpeed,
+    speedVariance: preset.speedVariance,
+    swayAmp: preset.swayAmp,
+    swayFreq: preset.swayFreq,
+    phase: preset.phase,
+    wheelAngle: Math.random() * Math.PI * 2,
+    pedalAngle: Math.random() * Math.PI * 2,
+    wheelSpeed: 7.5,
+    pedalSpeed: 6.0,
+    hitbox: { width: 88, height: 26 },
+    draftZone: { length: 170, halfWidth: 34 },
+    colors: preset.colors,
+  }));
+}
+
+/**
+ * Return the road-plane axis-aligned bounding box for collision detection.
+ */
+function getCyclistBounds(cyclist) {
+  const halfW = (cyclist.hitbox.width * cyclist.scale) / 2;
+  const halfH = (cyclist.hitbox.height * cyclist.scale) / 2;
+  return {
+    left: cyclist.x - halfW,
+    right: cyclist.x + halfW,
+    top: cyclist.y - halfH,
+    bottom: cyclist.y + halfH,
+  };
+}
+
+/**
+ * Check whether two cyclists overlap on the road plane.
+ */
+function checkCyclistCollision(a, b) {
+  const boxA = getCyclistBounds(a);
+  const boxB = getCyclistBounds(b);
+  return (
+    boxA.left < boxB.right &&
+    boxA.right > boxB.left &&
+    boxA.top < boxB.bottom &&
+    boxA.bottom > boxB.top
+  );
+}
+
+/**
+ * Detect whether the trailing cyclist is inside the slipstream zone
+ * directly behind any lead cyclist. Returns the closest lead target or null.
+ */
+function getDraftingTarget(trailing, candidates) {
+  let closest = null;
+  let minGap = Infinity;
+
+  for (const lead of candidates) {
+    if (lead.id === trailing.id) {
+      continue;
+    }
+    const dx = lead.x - trailing.x;
+    const dy = Math.abs(lead.y - trailing.y);
+    const inRangeX = dx > 40 && dx <= lead.draftZone.length;
+    const inRangeY = dy <= lead.draftZone.halfWidth;
+
+    if (inRangeX && inRangeY && dx < minGap) {
+      minGap = dx;
+      closest = lead;
+    }
+  }
+
+  return closest;
+}
 
 const state = {
   canvas: null,
@@ -145,6 +359,7 @@ function init() {
     throw new Error("Could not acquire 2D rendering context.");
   }
 
+  aiCyclists = createAICyclists();
   resizeCanvas();
   bindEvents();
   startGameLoop();
@@ -242,9 +457,49 @@ function update(dt) {
     }
   }
 
-  // Smooth wheel rotation and pedaling cadence
+  // Smooth wheel rotation and pedaling cadence for the player
   player.wheelAngle = (player.wheelAngle + player.wheelSpeed * dt) % (Math.PI * 2);
   player.pedalAngle = (player.pedalAngle + player.pedalSpeed * dt) % (Math.PI * 2);
+
+  // Independent AI cyclist movement, pace variation, and lane positioning
+  updateAICyclists(dt);
+}
+
+/**
+ * Update each AI cyclist independently so they keep distinct speeds,
+ * subtle lateral movement, and synchronized wheel/pedal animations.
+ */
+function updateAICyclists(dt) {
+  const t = state.elapsedTime;
+  const minX = 520;
+  const maxX = 1140;
+
+  for (const rival of aiCyclists) {
+    // Smooth periodic speed surge/ease relative to the player's cruise speed
+    rival.speed =
+      rival.baseSpeed + Math.sin(t * 0.85 + rival.phase) * rival.speedVariance;
+    const relativeSpeed = rival.speed - player.speed;
+    rival.x += relativeSpeed * dt;
+
+    // Gentle pack-riding sway within the lane
+    rival.y = rival.baseY + Math.sin(t * rival.swayFreq + rival.phase) * rival.swayAmp;
+
+    // Keep rivals visibly racing in front of the player
+    if (rival.x < minX) {
+      rival.x = minX;
+      rival.baseSpeed = Math.max(rival.baseSpeed, player.speed + 8);
+    } else if (rival.x > maxX) {
+      rival.x = maxX;
+      rival.baseSpeed = Math.min(rival.baseSpeed, player.speed - 6);
+    }
+
+    // Sync animation cadence with each cyclist's own speed
+    const speedRatio = rival.speed / player.speed;
+    rival.wheelAngle =
+      (rival.wheelAngle + rival.wheelSpeed * speedRatio * dt) % (Math.PI * 2);
+    rival.pedalAngle =
+      (rival.pedalAngle + rival.pedalSpeed * speedRatio * dt) % (Math.PI * 2);
+  }
 }
 
 /**
@@ -273,7 +528,13 @@ function render(ctx, width, height) {
   drawTrees(ctx, SCENERY.trees);
   drawRoad(ctx);
   drawStartFinishBanner(ctx);
-  drawCyclist(ctx, player);
+
+  // Depth-sort player and AI cyclists by Y so lower riders overlap higher ones
+  const allCyclists = [player, ...aiCyclists].sort((a, b) => a.y - b.y);
+  for (const cyclist of allCyclists) {
+    drawCyclist(ctx, cyclist);
+  }
+
   drawTrees(ctx, SCENERY.foregroundTrees);
   drawTitleBadge(ctx);
 
