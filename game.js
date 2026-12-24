@@ -661,6 +661,7 @@ function updatePlayer(dt) {
   }
 
   updateLevel1Objectives();
+  resolvePlayerCyclistCollisions();
   if (state.level === 2) {
     updateLevel2Challenge(dt);
   }
@@ -1797,6 +1798,60 @@ function drawTrainingBar(ctx) {
   }
 
   ctx.restore();
+}
+
+/**
+ * Resolve reliable sprite-based collisions between the player and AI cyclists.
+ * Separates overlapping hitboxes along the shallowest axis without pushing
+ * the player off the playable road, and applies cooldown-guarded penalties.
+ */
+function resolvePlayerCyclistCollisions() {
+  for (const rival of aiCyclists) {
+    if (!checkCyclistCollision(player, rival)) {
+      continue;
+    }
+
+    const boxP = getCyclistBounds(player);
+    const boxR = getCyclistBounds(rival);
+
+    const overlapLeft = boxP.right - boxR.left;
+    const overlapRight = boxR.right - boxP.left;
+    const overlapTop = boxP.bottom - boxR.top;
+    const overlapBottom = boxR.bottom - boxP.top;
+
+    const minOverlapX = Math.min(overlapLeft, overlapRight);
+    const minOverlapY = Math.min(overlapTop, overlapBottom);
+
+    // Push player out cleanly along the shallowest penetration axis
+    if (minOverlapX < minOverlapY) {
+      if (overlapLeft < overlapRight) {
+        player.x -= overlapLeft + 2;
+      } else {
+        player.x += overlapRight + 2;
+      }
+      player.vx = 0;
+    } else {
+      if (overlapTop < overlapBottom) {
+        player.y -= overlapTop + 2;
+      } else {
+        player.y += overlapBottom + 2;
+      }
+      player.vy = 0;
+    }
+
+    // Re-clamp to playable road boundaries so separation never glitches off-road
+    player.x = Math.max(PLAYER_LIMITS.minX, Math.min(PLAYER_LIMITS.maxX, player.x));
+    player.y = Math.max(PLAYER_LIMITS.minY, Math.min(PLAYER_LIMITS.maxY, player.y));
+
+    if (state.hitCooldown <= 0) {
+      state.hitCooldown = 0.9;
+      player.speed = Math.max(PLAYER_LIMITS.minSpeed, player.speed - 55);
+      player.energy = Math.max(0, player.energy - 8);
+      state.draftCombo = 1;
+      state.draftTime = 0;
+      showNotice("RIDER BUMP! -8 STAMINA", "#f97316");
+    }
+  }
 }
 
 /**
