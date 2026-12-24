@@ -366,6 +366,7 @@ const state = {
   view: { scale: 1, offsetX: 0, offsetY: 0 },
   keys: new Set(),
   roadScroll: 0,
+  draftNotice: { text: "", color: "#38bdf8", timer: 0, duration: 1.2 },
   lastTimestamp: 0,
   elapsedTime: 0,
   isRunning: false,
@@ -595,9 +596,25 @@ function updatePlayer(dt) {
   }
 
   // Detect if the player is inside the drafting zone behind any AI cyclist
+  const wasDrafting = player.isDrafting;
   const draftTarget = getDraftingTarget(player, aiCyclists);
   player.draftTarget = draftTarget;
   player.isDrafting = draftTarget !== null;
+
+  // Trigger brief visual notice when entering or leaving a drafting zone
+  if (player.isDrafting && !wasDrafting) {
+    state.draftNotice.text = `ENTERED DRAFT — ${draftTarget.name.toUpperCase()}`;
+    state.draftNotice.color = "#38bdf8";
+    state.draftNotice.timer = state.draftNotice.duration;
+  } else if (!player.isDrafting && wasDrafting) {
+    state.draftNotice.text = "LEFT DRAFT ZONE";
+    state.draftNotice.color = "#fbbf24";
+    state.draftNotice.timer = state.draftNotice.duration;
+  }
+
+  if (state.draftNotice.timer > 0) {
+    state.draftNotice.timer = Math.max(0, state.draftNotice.timer - dt);
+  }
 
   // Energy / stamina management (dramatically reduced consumption while drafting)
   const draftSavingsFactor = player.isDrafting ? 0.28 : 1.0;
@@ -719,10 +736,8 @@ function render(ctx, width, height) {
   drawRoad(ctx);
   drawStartFinishBanner(ctx);
 
-  // Subtle slipstream zone highlight behind the lead cyclist when drafting
-  if (player.isDrafting && player.draftTarget) {
-    drawDraftZoneEffect(ctx, player.draftTarget, player);
-  }
+  // Dynamic aerodynamic drafting zones behind every AI cyclist
+  drawAllDraftZones(ctx, aiCyclists, player.draftTarget);
 
   // Depth-sort player and AI cyclists by Y so lower riders overlap higher ones
   const allCyclists = [player, ...aiCyclists].sort((a, b) => a.y - b.y);
@@ -739,6 +754,7 @@ function render(ctx, width, height) {
   drawTitleBadge(ctx);
   drawSpeedHUD(ctx);
   drawEnergyHUD(ctx);
+  drawDraftNotice(ctx);
 
   ctx.restore();
 }
@@ -1501,28 +1517,118 @@ function drawSpeedHUD(ctx) {
 }
 
 /**
- * Draw the glowing slipstream tunnel connecting the lead cyclist to the player.
+ * Draw dynamic transparent blue/cyan aerodynamic drafting zones behind every AI cyclist.
+ * Highlights the active zone brightly when the player is drafting inside it.
  */
-function drawDraftZoneEffect(ctx, lead, trailing) {
-  const pulse = 0.75 + Math.sin(state.elapsedTime * 10) * 0.2;
+function drawAllDraftZones(ctx, rivals, activeTarget) {
+  for (const rival of rivals) {
+    const isActive = activeTarget && activeTarget.id === rival.id;
+    drawSingleDraftZone(ctx, rival, isActive);
+  }
+}
+
+/**
+ * Draw a single aerodynamic slipstream pocket behind a cyclist.
+ */
+function drawSingleDraftZone(ctx, lead, isActive) {
+  const zoneLen = lead.draftZone.length - 44; // visual trail starts behind rear wheel
   const startX = lead.x - 42;
-  const endX = trailing.x - 48;
-  const halfH = 26;
+  const endX = startX - zoneLen;
+  const centerY = lead.y - 24;
+  const frontHalfH = 20;
+  const backHalfH = 30;
+  const pulse = isActive
+    ? 0.85 + Math.sin(state.elapsedTime * 12) * 0.15
+    : 0.65 + Math.sin(state.elapsedTime * 4 + lead.phase) * 0.15;
 
   ctx.save();
-  const grad = ctx.createLinearGradient(startX, lead.y, endX, trailing.y);
-  grad.addColorStop(0, `rgba(56, 189, 248, ${0.08 * pulse})`);
-  grad.addColorStop(0.5, `rgba(56, 189, 248, ${0.24 * pulse})`);
-  grad.addColorStop(1, `rgba(56, 189, 248, ${0.04 * pulse})`);
+
+  // Aerodynamic teardrop / funnel gradient
+  const grad = ctx.createLinearGradient(startX, centerY, endX, centerY);
+  if (isActive) {
+    grad.addColorStop(0, `rgba(56, 189, 248, ${0.42 * pulse})`);
+    grad.addColorStop(0.6, `rgba(14, 165, 233, ${0.28 * pulse})`);
+    grad.addColorStop(1, "rgba(56, 189, 248, 0.04)");
+  } else {
+    grad.addColorStop(0, `rgba(56, 189, 248, ${0.22 * pulse})`);
+    grad.addColorStop(0.65, `rgba(14, 165, 233, ${0.12 * pulse})`);
+    grad.addColorStop(1, "rgba(56, 189, 248, 0.02)");
+  }
 
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.moveTo(startX, lead.y - 54);
-  ctx.lineTo(endX, trailing.y - halfH - 22);
-  ctx.lineTo(endX, trailing.y + 4);
-  ctx.lineTo(startX, lead.y - 4);
+  ctx.moveTo(startX, centerY - frontHalfH);
+  ctx.quadraticCurveTo(startX - zoneLen * 0.45, centerY - backHalfH, endX, centerY - backHalfH * 0.72);
+  ctx.lineTo(endX, centerY + backHalfH * 0.72);
+  ctx.quadraticCurveTo(startX - zoneLen * 0.45, centerY + backHalfH, startX, centerY + frontHalfH);
   ctx.closePath();
   ctx.fill();
+
+  // Crisp aerodynamic outline when active, subtle dashed outline otherwise
+  ctx.strokeStyle = isActive
+    ? `rgba(186, 230, 253, ${0.9 * pulse})`
+    : `rgba(56, 189, 248, ${0.35 * pulse})`;
+  ctx.lineWidth = isActive ? 2.5 : 1.5;
+  if (!isActive) {
+    ctx.setLineDash([8, 6]);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Flowing chevrons inside the safe drafting pocket
+  const chevronCount = 3;
+  const chevronSpeed = isActive ? 2.2 : 1.0;
+  for (let i = 0; i < chevronCount; i++) {
+    const progress = ((state.elapsedTime * chevronSpeed + i / chevronCount) % 1);
+    const cx = endX + 18 + progress * (zoneLen - 34);
+    const alpha = Math.sin(progress * Math.PI) * (isActive ? 0.9 : 0.42);
+    ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = isActive ? 2.6 : 1.8;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, centerY - 9);
+    ctx.lineTo(cx + 4, centerY);
+    ctx.lineTo(cx - 7, centerY + 9);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draw a brief floating notification when the player enters or leaves a drafting zone.
+ */
+function drawDraftNotice(ctx) {
+  if (state.draftNotice.timer <= 0 || !state.draftNotice.text) {
+    return;
+  }
+
+  const ratio = state.draftNotice.timer / state.draftNotice.duration;
+  const alpha = Math.min(1, ratio * 2.2);
+  const floatOffset = (1 - ratio) * 14;
+  const x = WORLD.width / 2;
+  const y = WORLD.roadTopY - 38 - floatOffset;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  const badgeW = 248;
+  const badgeH = 34;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  ctx.strokeStyle = state.draftNotice.color;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  traceRoundedRect(ctx, x - badgeW / 2, y - badgeH / 2, badgeW, badgeH, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = state.draftNotice.color;
+  ctx.font = '800 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(state.draftNotice.text, x, y + 1);
+
   ctx.restore();
 }
 
