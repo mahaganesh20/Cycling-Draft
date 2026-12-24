@@ -733,14 +733,40 @@ function updateAICyclists(dt) {
   const minX = 520;
   const maxX = 1140;
 
+  // Independent AI cyclist movement, pace variation, lane changes & group formation
   for (const rival of aiCyclists) {
-    // Smooth periodic speed surge/ease relative to the player's cruise speed
-    rival.speed =
-      rival.baseSpeed + Math.sin(t * 0.85 + rival.phase) * rival.speedVariance;
+    if (state.level === 2) {
+      // Smooth periodic speed surge/ease relative to the player's cruise speed
+      rival.speed =
+        rival.baseSpeed + Math.sin(t * (0.7 + rival.phase * 0.15) + rival.phase) * rival.speedVariance;
+
+      // Dynamic lane changes & temporary group formation
+      rival.laneChangeTimer = (rival.laneChangeTimer || 3.5) - dt;
+      if (rival.laneChangeTimer <= 0) {
+        if (Math.random() < 0.45 && aiCyclists.length > 1) {
+          // Temporarily align with another cyclist's lane to form a drafting group
+          const leader = aiCyclists[Math.floor(Math.random() * aiCyclists.length)];
+          if (leader.id !== rival.id) {
+            rival.targetLane = leader.targetLane !== undefined ? leader.targetLane : leader.lane;
+            rival.baseSpeed = leader.baseSpeed + (Math.random() - 0.5) * 8;
+          }
+        } else {
+          rival.targetLane = Math.floor(Math.random() * WORLD.laneCount);
+        }
+        rival.laneChangeTimer = 3.2 + Math.random() * 2.8;
+      }
+
+      const desiredBaseY = getLaneY(rival.targetLane !== undefined ? rival.targetLane : rival.lane);
+      rival.baseY += (desiredBaseY - rival.baseY) * Math.min(1, 2.1 * dt);
+    } else {
+      // Level 1: steady, predictable training pace
+      rival.speed = rival.baseSpeed;
+    }
+
     const relativeSpeed = rival.speed - player.speed;
     rival.x += relativeSpeed * dt;
 
-    // Gentle pack-riding sway within the lane
+    // Gentle pack-riding sway within the current lane
     rival.y = rival.baseY + Math.sin(t * rival.swayFreq + rival.phase) * rival.swayAmp;
 
     // Keep rivals visibly racing in front of the player
@@ -1891,12 +1917,14 @@ function startLevel2() {
   CONFIG.subtitle = "Level 2 • Pack Racing";
   resetRunState();
 
-  // Give Level 2 AI cyclists faster speeds, larger surges, wider sway, and tighter draft zones
+  // Give Level 2 AI cyclists faster speeds, larger surges, wider sway, lane changes, and tighter draft zones
   aiCyclists.forEach((rival, idx) => {
     rival.baseSpeed = 232 + idx * 7;
     rival.speedVariance = 24;
-    rival.swayAmp = 12;
+    rival.swayAmp = 10;
     rival.swayFreq = 1.45 + idx * 0.25;
+    rival.targetLane = rival.lane;
+    rival.laneChangeTimer = 2.0 + idx * 1.4;
     rival.draftZone = { length: 145, halfWidth: 26 };
   });
 
