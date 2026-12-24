@@ -345,6 +345,16 @@ const state = {
   particles: [],
   particleTimer: 0,
   draftNotice: { text: "", color: "#38bdf8", timer: 0, duration: 1.2 },
+  level1: {
+    draftEntries: 0,
+    draftEntriesGoal: 3,
+    bestDraftHold: 0,
+    draftHoldGoal: 4.0, // seconds
+    energySaved: 0,
+    energySavedGoal: 30,
+    completed: { entries: false, hold: false, energy: false },
+    allComplete: false,
+  },
   lastTimestamp: 0,
   elapsedTime: 0,
   isRunning: false,
@@ -581,6 +591,7 @@ function updatePlayer(dt) {
 
   // Trigger brief visual notice and manage continuous drafting combo/score
   if (player.isDrafting && !wasDrafting) {
+    state.level1.draftEntries += 1;
     state.draftNotice.text = `DRAFTING ACTIVE — ${draftTarget.name.toUpperCase()}`;
     state.draftNotice.color = "#38bdf8";
     state.draftNotice.timer = state.draftNotice.duration;
@@ -594,6 +605,7 @@ function updatePlayer(dt) {
 
   if (player.isDrafting) {
     state.draftTime += dt;
+    state.level1.bestDraftHold = Math.max(state.level1.bestDraftHold, state.draftTime);
     state.draftCombo = Math.min(
       state.maxDraftCombo,
       1 + Math.floor(state.draftTime / 2.5)
@@ -611,6 +623,7 @@ function updatePlayer(dt) {
     state.particleTimer = 0;
   }
 
+  updateLevel1Objectives();
   updateParticles(dt);
 
   if (state.draftNotice.timer > 0) {
@@ -620,13 +633,24 @@ function updatePlayer(dt) {
   // Energy / stamina management (dramatically reduced consumption while drafting)
   const draftSavingsFactor = player.isDrafting ? 0.28 : 1.0;
   if (inputX > 0 && player.energy > 0) {
-    player.energy = Math.max(0, player.energy - 14 * draftSavingsFactor * dt);
+    const baseDrain = 14 * dt;
+    const actualDrain = baseDrain * draftSavingsFactor;
+    player.energy = Math.max(0, player.energy - actualDrain);
+    if (player.isDrafting) {
+      state.level1.energySaved += baseDrain - actualDrain;
+    }
   } else if (inputX < 0) {
     const recovery = player.isDrafting ? 12 : 7;
     player.energy = Math.min(player.maxEnergy, player.energy + recovery * dt);
+    if (player.isDrafting) {
+      state.level1.energySaved += 5 * dt;
+    }
   } else {
     const delta = player.isDrafting ? 5 : -2.2;
     player.energy = Math.max(0, Math.min(player.maxEnergy, player.energy + delta * dt));
+    if (player.isDrafting) {
+      state.level1.energySaved += 7.2 * dt;
+    }
   }
 
   // Slight slipstream speed cap boost when drafting
@@ -757,6 +781,7 @@ function render(ctx, width, height) {
   drawSpeedHUD(ctx);
   drawEnergyHUD(ctx);
   drawScoreHUD(ctx);
+  drawObjectivesHUD(ctx);
   drawTrainingBar(ctx);
   drawDraftNotice(ctx);
 
@@ -1659,7 +1684,14 @@ function drawTrainingBar(ctx) {
   ctx.textBaseline = "middle";
   ctx.font = '700 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
-  if (player.isDrafting) {
+  if (state.level1.allComplete) {
+    ctx.fillStyle = "#4ade80";
+    ctx.fillText(
+      "LEVEL 1 COMPLETE! All drafting training objectives mastered — keep riding or practice combos!",
+      WORLD.width / 2,
+      barY + barH / 2 + 1
+    );
+  } else if (player.isDrafting) {
     ctx.fillStyle = "#7dd3fc";
     ctx.fillText(
       `GREAT POSITION! Stay tucked behind ${player.draftTarget.name} to save stamina & build your combo.`,
@@ -1674,6 +1706,131 @@ function drawTrainingBar(ctx) {
       barY + barH / 2 + 1
     );
   }
+
+  ctx.restore();
+}
+
+/**
+ * Evaluate Level 1 training objectives and trigger positive feedback notices.
+ */
+function updateLevel1Objectives() {
+  const o = state.level1;
+
+  if (!o.completed.entries && o.draftEntries >= o.draftEntriesGoal) {
+    o.completed.entries = true;
+    showNotice("OBJECTIVE COMPLETE: ENTER 3 DRAFT ZONES!", "#22c55e");
+  }
+  if (!o.completed.hold && o.bestDraftHold >= o.draftHoldGoal) {
+    o.completed.hold = true;
+    showNotice("OBJECTIVE COMPLETE: 4s DRAFT HOLD!", "#22c55e");
+  }
+  if (!o.completed.energy && o.energySaved >= o.energySavedGoal) {
+    o.completed.energy = true;
+    showNotice("OBJECTIVE COMPLETE: ENERGY SAVED!", "#22c55e");
+  }
+
+  if (
+    !o.allComplete &&
+    o.completed.entries &&
+    o.completed.hold &&
+    o.completed.energy
+  ) {
+    o.allComplete = true;
+    showNotice("LEVEL 1 COMPLETE! AWESOME DRAFTING!", "#4ade80");
+  }
+}
+
+/**
+ * Trigger a floating feedback notice above the road.
+ */
+function showNotice(text, color) {
+  state.draftNotice.text = text;
+  state.draftNotice.color = color;
+  state.draftNotice.timer = 2.0;
+  state.draftNotice.duration = 2.0;
+}
+
+/**
+ * Draw the Level 1 Objectives checklist panel below the Score HUD.
+ */
+function drawObjectivesHUD(ctx) {
+  const o = state.level1;
+  const panelW = 248;
+  const panelH = 112;
+  const panelX = WORLD.width - panelW - 24;
+  const panelY = 110;
+
+  const items = [
+    {
+      label: "Enter draft zones",
+      done: o.completed.entries,
+      text: `${Math.min(o.draftEntries, o.draftEntriesGoal)}/${o.draftEntriesGoal}`,
+      progress: Math.min(1, o.draftEntries / o.draftEntriesGoal),
+    },
+    {
+      label: "Hold a draft",
+      done: o.completed.hold,
+      text: `${Math.min(o.bestDraftHold, o.draftHoldGoal).toFixed(1)}/${o.draftHoldGoal.toFixed(1)}s`,
+      progress: Math.min(1, o.bestDraftHold / o.draftHoldGoal),
+    },
+    {
+      label: "Conserve energy",
+      done: o.completed.energy,
+      text: `${Math.min(Math.floor(o.energySaved), o.energySavedGoal)}/${o.energySavedGoal}`,
+      progress: Math.min(1, o.energySaved / o.energySavedGoal),
+    },
+  ];
+
+  ctx.save();
+
+  // Drop shadow
+  ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+  drawRoundedRect(ctx, panelX + 3, panelY + 4, panelW, panelH, 12);
+
+  // Panel background
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.strokeStyle = o.allComplete ? "#22c55e" : "#475569";
+  ctx.lineWidth = o.allComplete ? 3 : 2.5;
+  ctx.beginPath();
+  traceRoundedRect(ctx, panelX, panelY, panelW, panelH, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Header
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillStyle = o.allComplete ? "#4ade80" : "#38bdf8";
+  ctx.font = '800 11px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(
+    o.allComplete ? "LEVEL 1 OBJECTIVES • DONE!" : "LEVEL 1 OBJECTIVES",
+    panelX + 14,
+    panelY + 18
+  );
+
+  // Objective rows
+  items.forEach((item, idx) => {
+    const rowY = panelY + 40 + idx * 25;
+    ctx.textAlign = "left";
+    ctx.fillStyle = item.done ? "#4ade80" : "#e2e8f0";
+    ctx.font = '700 12px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(`${item.done ? "✓" : "○"} ${item.label}`, panelX + 14, rowY);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = item.done ? "#4ade80" : "#94a3b8";
+    ctx.font = '700 11px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(item.text, panelX + panelW - 14, rowY);
+
+    // Thin progress underline
+    const barX = panelX + 30;
+    const barY = rowY + 9;
+    const barW = panelW - 44;
+    ctx.fillStyle = "#334155";
+    drawRoundedRect(ctx, barX, barY, barW, 3, 1.5);
+    ctx.fillStyle = item.done ? "#22c55e" : "#38bdf8";
+    if (item.progress > 0) {
+      drawRoundedRect(ctx, barX, barY, Math.max(4, barW * item.progress), 3, 1.5);
+    }
+  });
 
   ctx.restore();
 }
