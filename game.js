@@ -429,12 +429,112 @@ function bindEvents() {
 
   const continueBtn = document.getElementById("continueBtn");
   const restartBtn = document.getElementById("restartBtn");
-  if (continueBtn) {
-    continueBtn.addEventListener("click", startLevel2);
+  const pauseBtn = document.getElementById("pauseBtn");
+  const resumeBtn = document.getElementById("resumeBtn");
+  const pauseRestartBtn = document.getElementById("pauseRestartBtn");
+  const mainMenuBtn = document.getElementById("mainMenuBtn");
+  const playLevel1Btn = document.getElementById("playLevel1Btn");
+  const playLevel2Btn = document.getElementById("playLevel2Btn");
+
+  if (continueBtn) continueBtn.addEventListener("click", startLevel2);
+  if (restartBtn) restartBtn.addEventListener("click", restartCurrentLevel);
+  if (pauseBtn) pauseBtn.addEventListener("click", togglePause);
+  if (resumeBtn) resumeBtn.addEventListener("click", resumeGame);
+  if (pauseRestartBtn) pauseRestartBtn.addEventListener("click", restartCurrentLevel);
+  if (mainMenuBtn) mainMenuBtn.addEventListener("click", showMainMenu);
+  if (playLevel1Btn) playLevel1Btn.addEventListener("click", startLevel1);
+  if (playLevel2Btn) playLevel2Btn.addEventListener("click", startLevel2);
+}
+
+/**
+ * Toggle pause menu state when not on another modal screen.
+ */
+function togglePause() {
+  const completeOverlay = document.getElementById("levelCompleteOverlay");
+  const menuOverlay = document.getElementById("mainMenuOverlay");
+  if (
+    (completeOverlay && !completeOverlay.classList.contains("hidden")) ||
+    (menuOverlay && !menuOverlay.classList.contains("hidden"))
+  ) {
+    return;
   }
-  if (restartBtn) {
-    restartBtn.addEventListener("click", restartLevel);
+
+  if (state.paused) {
+    resumeGame();
+  } else {
+    pauseGame();
   }
+}
+
+/**
+ * Freeze all gameplay updates and display the pause menu.
+ */
+function pauseGame() {
+  state.paused = true;
+  state.keys.clear();
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  if (pauseOverlay) pauseOverlay.classList.remove("hidden");
+}
+
+/**
+ * Hide the pause menu and resume gameplay.
+ */
+function resumeGame() {
+  state.paused = false;
+  state.lastTimestamp = performance.now();
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  if (pauseOverlay) pauseOverlay.classList.add("hidden");
+}
+
+/**
+ * Hide all modal overlays and display the main menu.
+ */
+function showMainMenu() {
+  state.paused = true;
+  state.keys.clear();
+  hideLevelCompleteScreen();
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  const menuOverlay = document.getElementById("mainMenuOverlay");
+  if (pauseOverlay) pauseOverlay.classList.add("hidden");
+  if (menuOverlay) menuOverlay.classList.remove("hidden");
+}
+
+/**
+ * Hide the main menu overlay.
+ */
+function hideMainMenu() {
+  const menuOverlay = document.getElementById("mainMenuOverlay");
+  if (menuOverlay) menuOverlay.classList.add("hidden");
+}
+
+/**
+ * Restart whichever level is currently active (Level 1 or Level 2).
+ */
+function restartCurrentLevel() {
+  hideLevelCompleteScreen();
+  hideMainMenu();
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  if (pauseOverlay) pauseOverlay.classList.add("hidden");
+
+  if (state.level === 2) {
+    startLevel2();
+  } else {
+    startLevel1();
+  }
+}
+
+/**
+ * Start or restart Level 1 cleanly.
+ */
+function startLevel1() {
+  hideLevelCompleteScreen();
+  hideMainMenu();
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  if (pauseOverlay) pauseOverlay.classList.add("hidden");
+
+  state.level = 1;
+  CONFIG.subtitle = "Level 1 • Drafting Training";
+  resetRunState();
 }
 
 /**
@@ -442,6 +542,12 @@ function bindEvents() {
  */
 function handleKeyDown(event) {
   const code = event.code;
+  if (code === "KeyP" || code === "Escape") {
+    event.preventDefault();
+    togglePause();
+    return;
+  }
+
   if (
     code === "ArrowUp" ||
     code === "ArrowDown" ||
@@ -2069,6 +2175,9 @@ function restartLevel() {
  */
 function startLevel2() {
   hideLevelCompleteScreen();
+  hideMainMenu();
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  if (pauseOverlay) pauseOverlay.classList.add("hidden");
   state.level = 2;
   CONFIG.subtitle = "Level 2 • Pack Racing";
   resetRunState();

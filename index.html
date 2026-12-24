@@ -10,6 +10,32 @@
   <main class="app">
     <canvas id="gameCanvas" aria-label="G0216: Cycling Draft game canvas"></canvas>
 
+    <button id="pauseBtn" class="hud-pause-btn" type="button" aria-label="Pause game">❚❚ Pause</button>
+
+    <div id="pauseOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <div class="modal-card">
+        <div class="modal-badge badge-info">GAME PAUSED</div>
+        <h2 id="pauseTitle" class="modal-title">Paused</h2>
+        <div class="modal-actions modal-actions-col">
+          <button id="resumeBtn" class="btn btn-primary" type="button">Resume</button>
+          <button id="pauseRestartBtn" class="btn btn-secondary" type="button">Restart Level</button>
+          <button id="mainMenuBtn" class="btn btn-secondary" type="button">Main Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="mainMenuOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+      <div class="modal-card">
+        <div class="modal-badge">2D CYCLING RACING</div>
+        <h2 id="menuTitle" class="modal-title">G0216: Cycling Draft</h2>
+        <p class="modal-subtitle">Tuck into slipstreams, conserve stamina, and build huge drafting combos.</p>
+        <div class="modal-actions modal-actions-col">
+          <button id="playLevel1Btn" class="btn btn-primary" type="button">Play Level 1 — Training</button>
+          <button id="playLevel2Btn" class="btn btn-secondary" type="button">Play Level 2 — Pack Racing</button>
+        </div>
+      </div>
+    </div>
+
     <div id="levelCompleteOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="completeTitle">
       <div class="modal-card">
         <div class="modal-badge">LEVEL 1 COMPLETE</div>
